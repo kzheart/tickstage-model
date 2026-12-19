@@ -77,7 +77,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     public void death(org.bukkit.event.entity.EntityDeathEvent event) {
         var model = byHost.get(event.getEntity().getUniqueId());
         if (model == null) return;
-        model.hideCorpse(event.getEntity());
+        if (!model.beginDeath(event.getEntity())) { model.close(); return; }
         String clip = getConfig().getString("death-animations." + model.model,
             getConfig().getString("death-animation", "death"));
         if (clip.isBlank() || !model.finish(clip, 200)) model.close();
@@ -180,8 +180,14 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                         sender.sendMessage("TickstageModel invalid pack-url: " + bad.getMessage());
                         return;
                     }
-                    long budget = live.values().stream().filter(m -> !m.suspended()).map(m -> next.models().get(m.model))
-                        .filter(Objects::nonNull).mapToLong(r -> r.parts().length).sum();
+                    boolean samePack = catalog != null && catalog.sha1().equals(next.sha1());
+                    long budget = 0;
+                    for (var instance : live.values()) {
+                        var rig = next.models().get(instance.model);
+                        if (rig == null || instance.suspended()) continue;
+                        if (!instance.finishing()) budget += rig.parts().length;
+                        else if (samePack) budget += instance.reserved();
+                    }
                     if (budget > getConfig().getInt("max-displays", 1024)) {
                         sender.sendMessage("Reload exceeds display budget, keeping current instances");
                         return;
@@ -193,6 +199,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                     viewers.reset(next.sha1(), url, getConfig().getBoolean("assume-pack-loaded"));
                     catalog = next;
                     for (var instance : List.copyOf(live.values())) {
+                        if (samePack && instance.finishing() && next.models().containsKey(instance.model)) continue;
                         try { instance.rebind(next.models().get(instance.model)); }
                         catch (RuntimeException error) {
                             instance.close();
@@ -286,6 +293,13 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                     Float.parseFloat(args[2]), Float.parseFloat(args[3]), args[4]));
                 else if (args.length != 2) return false;
                 sender.sendMessage(model.interactionStatus());
+            } else if ((args.length == 3 || args.length == 5) && args[0].equals("head")) {
+                boolean off = args[2].equals("off");
+                if (off && args.length != 3) return false;
+                float yaw = args.length == 5 ? Float.parseFloat(args[3]) : 75;
+                float pitch = args.length == 5 ? Float.parseFloat(args[4]) : 45;
+                sender.sendMessage(instance(args[1]).trackHead(off ? null : args[2], yaw, pitch)
+                    ? "Head tracking " + args[2] : "Expected attached model, unique bone and valid limits");
             } else if (args.length == 4 && args[0].equals("finish")) {
                 sender.sendMessage(instance(args[1]).finish(args[2], Integer.parseInt(args[3]))
                     ? "Finishing " + args[2] : "Invalid outro or instance unavailable");

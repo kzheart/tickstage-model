@@ -25,6 +25,7 @@ final class DisplayInstance implements ModelApi.Instance {
     private long age;
     private boolean closed;
     private long outroEnd;
+    private boolean deathOutro;
     private ClickBox click;
     private Interaction target;
     private long clicks;
@@ -104,7 +105,18 @@ final class DisplayInstance implements ModelApi.Instance {
         spawnParts();
     }
 
+    // Capture body and eye angles from the same host sample before placing any part.
+    private Location samplePose() {
+        Location at = host == null ? root : host.getLocation();
+        float pitch = at.getPitch(), yaw = at.getYaw();
+        if (pose.tracking() && host != null) at.setYaw(host.getBodyYaw());
+        at.setPitch(0);
+        pose.sample(age, yaw - at.getYaw(), pitch);
+        return at;
+    }
+
     private void spawnParts() {
+        if (host != null) root = samplePose();
         try {
             for (int i = 0; i < sent.length; i++) {
                 Catalog.Part part = rig.parts()[i];
@@ -161,8 +173,6 @@ final class DisplayInstance implements ModelApi.Instance {
                 return false;
             }
             host = entity;
-            root = host.getLocation();
-            root.setPitch(0);
             plugin.restore(host,id);
         }
         plugin.reserve(cost());
@@ -175,7 +185,7 @@ final class DisplayInstance implements ModelApi.Instance {
     @Override public boolean valid() { return !closed; }
 
     void visible(Player p, boolean ready) {
-        if (suspended && ready) return;
+        if (ready && (suspended || deathOutro)) return;
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             for (var d : parts) p.showEntity(plugin, d);
@@ -186,14 +196,24 @@ final class DisplayInstance implements ModelApi.Instance {
         }
     }
 
-    // Only the death path may untrack the host. Live mobs must remain attackable.
-    void hideCorpse(LivingEntity dying) {
-        if (closed || suspended || dying != host || viewers.isEmpty()) return;
-        for (UUID viewer : viewers) {
+    // Called only after an uncancelled death. Never untrack a living combat target.
+    boolean beginDeath(LivingEntity dying) {
+        if (closed || suspended || dying != host || viewers.isEmpty()) return false;
+        deathOutro = true;
+        // Capture the audience before untracking. Neither late joins nor pack changes
+        // should put a detached model over a vanilla death already in progress.
+        for (UUID viewer : List.copyOf(viewers)) {
             Player player = Bukkit.getPlayer(viewer);
-            if (player != null) player.hideEntity(plugin, dying);
+            if (player == null) viewers.remove(viewer);
+            else if (!dying.isTrackedBy(player)) visible(player, false);
         }
+        // PackViewers masks attached mobs only when everyone has the pack.
+        // Hide the dead entity from current and future trackers until vanilla removes it.
+        dying.setVisibleByDefault(false);
+        return !viewers.isEmpty();
     }
+
+    boolean finishing() { return outroEnd > 0; }
 
     void maskHost(boolean ready) {
         if (host == null) return;
@@ -223,6 +243,11 @@ final class DisplayInstance implements ModelApi.Instance {
         rig = next;
         pose = pose.rebind(next, age);
         if (rebuild && !suspended) spawnParts();
+        else if (host != null && pose.tracking()) samplePose();
+    }
+
+    @Override public boolean trackHead(String bone, float yawLimit, float pitchLimit) {
+        return !closed && hostId != null && pose.trackHead(bone, yawLimit, pitchLimit);
     }
 
     @Override public boolean finish(String animation, int maxTicks) {
@@ -231,9 +256,8 @@ final class DisplayInstance implements ModelApi.Instance {
         var clip = rig.clips().get(animation);
         if (clip == null) return false;
         if (host != null) {
-            Location at = host.getLocation();
+            Location at = samplePose();
             if (at.getWorld() != root.getWorld() || !at.isChunkLoaded()) return false;
-            at.setPitch(0);
             if (!root.equals(at)) {
                 for (ItemDisplay part : parts) {
                     if (!part.teleport(at)) { close(); return false; }
@@ -266,10 +290,9 @@ final class DisplayInstance implements ModelApi.Instance {
             close();
             return;
         }
-        Location next = host == null ? root : host.getLocation();
-        next.setPitch(0);
+        age++;
+        Location next = samplePose();
         boolean move = next.distanceSquared(root) > 1e-8 || Math.abs(next.getYaw() - root.getYaw()) > .01;
-        pose.sample(++age);
         for (int i = 0; i < parts.size(); i++) {
             ItemDisplay d = parts.get(i);
             if (!d.isValid() || (move && !d.teleport(next))) {

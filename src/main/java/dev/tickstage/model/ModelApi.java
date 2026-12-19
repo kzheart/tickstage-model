@@ -29,6 +29,8 @@ public interface ModelApi {
         boolean valid();
         /** Detach and play an outro once. Returns false without changing an unavailable instance. */
         default boolean finish(String animation, int maxTicks) { return false; }
+        /** Add host head motion to a named bone. Null disables tracking. Limits are in degrees. */
+        default boolean trackHead(String bone, float yawLimit, float pitchLimit) { return false; }
         boolean play(int layer, String animation, Mode mode);
         default boolean play(int layer, String animation, boolean loop) {
             return play(layer,animation,loop ? Mode.LOOP : Mode.ONCE);

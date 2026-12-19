@@ -16,6 +16,25 @@ final class Pose {
     private record Fade(long start, int duration, float[] bias, float[] gain) {}
     private final Fade[] fades = new Fade[8];
     private float[] before;
+    private record Head(String bone, int index, float yawLimit, float pitchLimit) {}
+    private Head head;
+
+    boolean tracking() { return head != null; }
+
+    boolean trackHead(String bone, float yawLimit, float pitchLimit) {
+        if (bone == null) { head = null; return true; }
+        if (bone.isBlank() || !(yawLimit >= 0 && yawLimit <= 180 && pitchLimit >= 0 && pitchLimit <= 90))
+            return false;
+        int index = -1;
+        for (int i = 0; i < rig.bones().length; i++) {
+            if (!bone.equals(rig.bones()[i].name())) continue;
+            if (index != -1) return false;
+            index = i;
+        }
+        if (index == -1) return false;
+        head = new Head(bone, index, yawLimit, pitchLimit);
+        return true;
+    }
 
     Pose(Rig rig) {
         this.rig = rig;
@@ -63,6 +82,7 @@ final class Pose {
                     && result.play(i, layer.name, layer.mode, layer.start, 0, layer.rootName)) continue;
             if (i == 0 && layer != null) result.play(0, "idle", true, tick);
         }
+        if (head != null) result.trackHead(head.bone, head.yawLimit, head.pitchLimit);
         result.sample(tick);
         return result;
     }
@@ -129,10 +149,18 @@ final class Pose {
         return true;
     }
 
-    void sample(long tick) {
+    void sample(long tick) { sample(tick, 0, 0); }
+
+    void sample(long tick, float relativeYaw, float pitch) {
         Arrays.fill(channels, 0);
         for (int i = 6; i < channels.length; i += 9) Arrays.fill(channels, i, i + 3, 1);
         for (int i = 0; i < layers.length; i++) mix(i, tick, channels);
+        if (head != null && Float.isFinite(relativeYaw) && Float.isFinite(pitch)) {
+            int rotation = head.index * 9 + 3;
+            float yaw = (float) Math.IEEEremainder(relativeYaw, 360);
+            channels[rotation] -= Math.clamp(pitch, -head.pitchLimit, head.pitchLimit);
+            channels[rotation + 1] += Math.clamp(yaw, -head.yawLimit, head.yawLimit);
+        }
         for (int i = 0; i < world.length; i++) {
             Bone bone = rig.bones()[i];
             int k = 9 * i;
