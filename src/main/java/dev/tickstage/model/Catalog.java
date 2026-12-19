@@ -1,0 +1,68 @@
+package dev.tickstage.model;
+
+import com.google.gson.Gson;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Map;
+
+record Catalog(int version, String sha1, Map<String, Rig> models) {
+    record Bone(int parent, float[] offset, float[] rotation) {}
+    record Part(int bone, float[] local, String item, boolean bright) {}
+    record Socket(int bone, float[] local) {}
+    record Track(int bone, int kind, float[] values) {}
+    record Clip(int ticks, int delay, boolean replace, Track[] tracks) {}
+    record Rig(Bone[] bones, Part[] parts, Map<String, Socket> sockets, Map<String, Clip> clips) {}
+
+    static Catalog load(Path root) throws IOException {
+        Catalog catalog;
+        try (var reader = Files.newBufferedReader(root.resolve("models.json"))) {
+            catalog = new Gson().fromJson(reader, Catalog.class);
+        }
+        if (catalog.version != 1 || catalog.models.isEmpty()) throw new IOException("Unsupported or empty catalog");
+        try {
+            var hash = MessageDigest.getInstance("SHA-1");
+            try (var in = Files.newInputStream(root.resolve("resources.zip"))) {
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0;) hash.update(buf, 0, n);
+            }
+            if (!HexFormat.of().formatHex(hash.digest()).equals(catalog.sha1))
+                throw new IOException("Resource pack hash mismatch");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+        for (Rig r : catalog.models.values()) validate(r);
+        return catalog;
+    }
+
+    private static void check(int bone, int count, float[] data, int size) throws IOException {
+        if (bone < -1 || bone >= count || data.length != size) throw new IOException("Invalid rig structure");
+        for (float x : data) if (!Float.isFinite(x)) throw new IOException("Invalid rig number");
+    }
+
+    private static void validate(Rig r) throws IOException {
+        int n = r.bones.length;
+        if (n > 4096 || r.parts.length == 0 || r.parts.length > 64) throw new IOException("Invalid rig size");
+        for (int i = 0; i < n; i++) {
+            Bone b = r.bones[i];
+            check(b.parent, i, b.offset, 3);
+            check(b.parent, i, b.rotation, 3);
+        }
+        for (Part p : r.parts) {
+            check(p.bone, n, p.local, 16);
+            if (!p.item.matches("tickstage_model:[a-z0-9_./-]+")) throw new IOException("Invalid item name");
+        }
+        for (Socket s : r.sockets.values()) check(s.bone, n, s.local, 16);
+        for (Clip c : r.clips.values()) {
+            if (c.ticks < 0 || c.ticks > 6000 || c.delay < 0 || c.delay > 6000)
+                throw new IOException("Invalid timeline");
+            for (Track t : c.tracks) {
+                if (t.bone < 0 || t.kind < 0 || t.kind > 2) throw new IOException("Invalid channel");
+                check(t.bone, n, t.values, 3 * (c.ticks + 1));
+            }
+        }
+    }
+}

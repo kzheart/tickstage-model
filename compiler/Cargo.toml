@@ -1,0 +1,9 @@
+[package]
+name = "tickstage-modelc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+studio-actor-pack = { path = "../../tickstage/combat/actor-pack" }
+studio-model = { path = "../../tickstage/crates/model" }
+serde_json = "1"
