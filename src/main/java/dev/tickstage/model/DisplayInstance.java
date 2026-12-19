@@ -214,8 +214,9 @@ final class DisplayInstance implements ModelApi.Instance {
 
     void tick() {
         if (closed || suspended) return;
+        if (hostId == null && !root.isChunkLoaded()) { suspend(); return; }
         // Respect external removal without destroying the model or respawning every tick.
-        if (target != null && !target.isValid() && root.isChunkLoaded()) configure(null);
+        if (target != null && !target.isValid()) configure(null);
         if (host != null && (!host.isValid() || host.isDead() || host.getWorld() != root.getWorld())) {
             close();
             return;
