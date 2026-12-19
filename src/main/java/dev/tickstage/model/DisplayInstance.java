@@ -11,7 +11,10 @@ final class DisplayInstance implements ModelApi.Instance {
     private final ModelPlugin plugin;
     private final UUID id = UUID.randomUUID();
     private final LivingEntity host;
-    private final Pose pose;
+    private Pose pose;
+    private Catalog.Rig rig;
+    final String model;
+    private boolean masked;
     private final List<ItemDisplay> parts = new ArrayList<>();
     private final Set<UUID> viewers = new HashSet<>();
     private final Matrix4f[] sent;
@@ -20,15 +23,21 @@ final class DisplayInstance implements ModelApi.Instance {
     private long age;
     private boolean closed;
 
-    DisplayInstance(ModelPlugin plugin, Catalog.Rig rig, Location at, LivingEntity host) {
+    DisplayInstance(ModelPlugin plugin, String model, Catalog.Rig rig, Location at, LivingEntity host) {
         this.plugin = plugin;
         this.host = host;
+        this.model = model;
+        this.rig = rig;
         root = at.clone();
         root.setPitch(0);
         pose = new Pose(rig);
         pose.play(0, "idle", true, 0);
         pose.sample(0);
         sent = new Matrix4f[rig.parts().length];
+        spawnParts();
+    }
+
+    private void spawnParts() {
         try {
             for (int i = 0; i < sent.length; i++) {
                 Catalog.Part part = rig.parts()[i];
@@ -38,7 +47,6 @@ final class DisplayInstance implements ModelApi.Instance {
                 ItemDisplay display = root.getWorld().spawn(root, ItemDisplay.class, d -> {
                     d.setPersistent(false);
                     d.setVisibleByDefault(false);
-                    d.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
                     d.setItemStack(stack);
                     d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                     d.setInterpolationDuration(1);
@@ -64,11 +72,38 @@ final class DisplayInstance implements ModelApi.Instance {
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             for (var d : parts) p.showEntity(plugin, d);
-            if (host != null) p.hideEntity(plugin, host);
         } else if (!ready && viewers.remove(viewer)) {
-            if (host != null) p.showEntity(plugin, host);
             for (var d : parts) p.hideEntity(plugin, d);
         }
+    }
+
+    void maskHost(boolean ready) {
+        if (host == null) return;
+        if (ready && !closed && !host.isInvisible()) {
+            host.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
+            host.setInvisible(true);
+            masked = true;
+        } else if (!ready && masked) {
+            plugin.restore(host, id);
+            masked = false;
+        }
+    }
+
+    void rebind(Catalog.Rig next) {
+        if (next == null || next.parts().length != sent.length) { close(); return; }
+        for (int i=0; i<sent.length; i++) {
+            var old = rig.parts()[i];
+            var replacement = next.parts()[i];
+            if (!old.item().equals(replacement.item()) || old.bright() != replacement.bright()) {
+                close();
+                return;
+            }
+        }
+        rig = next;
+        pose = new Pose(next);
+        pose.play(0, "idle", true, 0);
+        pose.sample(0);
+        age = 0;
     }
 
     void tick() {
@@ -113,6 +148,7 @@ final class DisplayInstance implements ModelApi.Instance {
         if (closed) return;
         closed = true;
         plugin.forget(this);
+        maskHost(false);
         for (var viewer : List.copyOf(viewers)) {
             var player = Bukkit.getPlayer(viewer);
             if (player != null) visible(player, false);

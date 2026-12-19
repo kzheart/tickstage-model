@@ -1,0 +1,8 @@
+{
+  "project": "tickstage-model",
+  "defaultProfile": "model",
+  "profiles": {
+    "model": { "servers": ["model"], "clients": ["fabric-tickstage-model-1.21.11"] }
+  },
+  "servers": { "model": { "jar": "paper.jar", "jvmArgs": ["-Xmx1200M"] } }
+}

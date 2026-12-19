@@ -2,3 +2,4 @@
 pack-url: ''
 # 仅当全服已强制装好同一资源包时启用
 assume-pack-loaded: false
+max-displays: 1024
