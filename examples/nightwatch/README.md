@@ -16,3 +16,17 @@
 | `/tmodel locator <UUID> heart` | 查询胸前星核坐标 |
 
 另外三个挂点为 gaze、tip_east、tip_west。预览图中的建筑、环境光和粒子来自测试世界，模型文件只含角色本身。内嵌贴图的亮部使用原版亮度表现，不会自动照亮周围方块。
+
+## 双星灯 · Sidera
+
+![夜枭和双星灯实拍](ensemble.png)
+
+星灯可以单独使用。请保留整个 sidera 目录，包含 sidera.bbmodel、fire.png 和 crystal.png。金色灯芯使用插值的八帧序列贴图，底部水晶使用三角网格。每盏灯使用 4 个 ItemDisplay，整组共 16 个。
+
+执行 `/tmodel spawn sidera`，用星灯的实例 UUID 执行 `/tmodel play <UUID> pulse once 1 4`。可查询 wick 和 pendant 两个挂点。建议在夜枭左右各约 3.5 格放置一盏灯，从南侧约 6 格处观看。
+
+## 预编译包使用方法
+
+若使用随附的预编译发行包，在 Java 21、Paper 1.21.11 空白测试服中，将 runtime/TickstageModel.jar 放入 plugins，将 compiled 目录放入 plugins/TickstageModel，保持该插件的 blueprints 为空。首次启动生成配置，本机测试可设置 http-port 为 25985 后重启并接受资源包。内置服务默认只监听本机，远端客户端需要配置可访问的 pack-url。请勿覆盖现有模型库。
+
+如需编辑，请改用带编译器的插件，将发行包的 blueprints 内容放入插件同名目录并重载。无需同时安装两个 JAR。实拍中的神殿、粒子和场景照明不包含在发行包内。
