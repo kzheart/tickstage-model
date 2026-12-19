@@ -114,7 +114,11 @@ mod tests {
     use studio_model::{Mat4, Model, Playback};
     fn positions(doc: &Value) -> Vec<[i32; 8]> {
         let model = Model::from_bbmodel_value(doc).unwrap();
-        let frame = model.frame(&Playback::default(), 0., Mat4::IDENTITY);
+        sample(&model, &Playback::default(), 0.)
+    }
+
+    fn sample(model: &Model, playback: &Playback, time: f64) -> Vec<[i32; 8]> {
+        let frame = model.frame(playback, time, Mat4::IDENTITY);
         let mut vertices = Vec::new();
         for batch in frame.batches {
             for v in batch.vertices {
@@ -189,5 +193,44 @@ mod tests {
         assert_eq!(doc["elements"][0]["faces"]["east"]["rotation"], 0);
         assert_eq!(doc["elements"][0]["faces"]["west"]["rotation"], 90);
         assert_eq!(doc["elements"][0]["faces"]["north"]["rotation"], 270);
+    }
+
+    #[test]
+    fn animated_wings_preserve_normals_positions_and_uvs() {
+        use std::collections::HashMap;
+        let mut doc: Value =
+            serde_json::from_str(include_str!("../../examples/nightwatch/vesper.bbmodel")).unwrap();
+        let original = Model::from_bbmodel_value(&doc).unwrap();
+        let elements = doc["elements"].clone();
+        fold(&mut doc);
+        assert!(elements != doc["elements"]);
+        let folded = Model::from_bbmodel_value(&doc).unwrap();
+        let playback = Playback {
+            layers: vec![studio_model::Layer::new(
+                original.animation_index("cast").unwrap(),
+                0.,
+            )],
+            ..Playback::default()
+        };
+        let rest = sample(&original, &playback, 0.);
+        for tick in [3., 8., 13., 18.] {
+            let before = sample(&original, &playback, tick);
+            assert!(rest != before);
+            let after = sample(&folded, &playback, tick);
+            assert_eq!(before.len(), after.len());
+            // Index by UV so repeated vertices are matched only once, regardless of face order.
+            let mut by_uv = HashMap::new();
+            for v in after {
+                by_uv.entry((v[3], v[4])).or_insert_with(Vec::new).push(v);
+            }
+            for v in before {
+                let candidates = by_uv.get_mut(&(v[3], v[4])).unwrap();
+                let i = candidates
+                    .iter()
+                    .position(|other| v.iter().zip(other).all(|(a, b)| (a - b).abs() <= 1))
+                    .unwrap_or_else(|| panic!("tick {tick}: {v:?}"));
+                candidates.swap_remove(i);
+            }
+        }
     }
 }
