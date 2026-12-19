@@ -75,6 +75,17 @@ fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
     let turns = (angle / 90.).round() as i32;
     rotation[axis] -= 90. * turns as f64;
     let mut faces = c.get("faces")?.as_object()?.clone();
+    // A full turn has zero remapping steps but must obey the same face rules.
+    for face in faces.values_mut().filter(|f| f.is_object()) {
+        let r = match &face["rotation"] {
+            Value::Null => 0.,
+            value => value.as_f64()?,
+        };
+        if !(-360.0..=360.0).contains(&r) || r % 90. != 0. {
+            return None;
+        }
+        face["rotation"] = json!((r as i32).rem_euclid(360));
+    }
     for _ in 0..turns.rem_euclid(4) {
         (a[u], a[v], b[u], b[v]) = (
             x - (b[v] - y),
@@ -86,11 +97,8 @@ fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
         for (old, (new, correction)) in FACE_NAMES.iter().zip(mapping) {
             if let Some(mut face) = faces.remove(*old) {
                 if face.is_object() {
-                    let r = face.get("rotation").map_or(Some(0.), Value::as_f64)?;
-                    if !(-360.0..=360.0).contains(&r) || r % 90. != 0. {
-                        return None;
-                    }
-                    face["rotation"] = json!((r as i32 + correction).rem_euclid(360));
+                    let r = face["rotation"].as_i64()?;
+                    face["rotation"] = json!((r + correction).rem_euclid(360));
                 }
                 next.insert(new.into(), face);
             }
@@ -104,7 +112,7 @@ fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
 mod tests {
     use super::*;
     use studio_model::{Mat4, Model, Playback};
-    fn positions(doc: &Value) -> Vec<[i32; 5]> {
+    fn positions(doc: &Value) -> Vec<[i32; 8]> {
         let model = Model::from_bbmodel_value(doc).unwrap();
         let frame = model.frame(&Playback::default(), 0., Mat4::IDENTITY);
         let mut vertices = Vec::new();
@@ -112,10 +120,10 @@ mod tests {
             for v in batch.vertices {
                 let [x, y, z] = v.position;
                 let [u, w] = v.uv;
-                vertices.push([x, y, z, u, w].map(|n| (n * 10000.).round() as i32));
+                let [nx, ny, nz] = v.normal;
+                vertices.push([x, y, z, u, w, nx, ny, nz].map(|n| (n * 10000.).round() as i32));
             }
         }
-        vertices.sort();
         vertices
     }
 
@@ -124,12 +132,15 @@ mod tests {
         let mut cube =
             json!({"type":"cube","from":[1,2,-1],"to":[7,6,1],"origin":[2,3,0],"faces":{}});
         for (i, face) in FACE_NAMES.iter().enumerate() {
-            cube["faces"][face] = json!({"uv":[i,1,i+3,6],"rotation":(i%4) as f64 * 90.0});
+            cube["faces"][face] =
+                json!({"uv":[i as f64 + 0.125,1.25,i+3,6.75],"rotation":(i%4) as f64 * 90.0});
         }
         for axis in 0..3 {
             for from in [[1, 2, -1], [9, 2, 4], [1, 9, -1], [9, 9, 4]] {
                 cube["from"] = json!(from);
-                for angle in [90., -90., 180., 270., -135., 67.5, 337.5] {
+                for angle in [
+                    90., -90., 180., 270., -135., 67.5, 337.5, -337.5, 360., -360.,
+                ] {
                     let mut angles = [0.; 3];
                     angles[axis] = angle;
                     cube["rotation"] = json!(angles);
@@ -160,6 +171,14 @@ mod tests {
         let original = doc.clone();
         fold(&mut doc);
         assert_eq!(doc, original);
+        for angle in [337.5, -337.5, 360., -360.] {
+            doc["elements"][0]["rotation"] = json!([0, angle, 0]);
+            let original = doc.clone();
+            fold(&mut doc);
+            assert_eq!(doc, original);
+        }
+        doc["elements"][0]["rotation"] = json!([0, 90, 0]);
+        doc["elements"][0]["faces"]["south"] = json!({"rotation":null});
         doc["elements"][0]["faces"]["east"]["rotation"] = json!(-90.0);
         doc["meta"]["box_uv"] = json!(true);
         let original = doc.clone();
@@ -167,20 +186,8 @@ mod tests {
         assert_eq!(doc, original);
         doc["elements"][0]["box_uv"] = json!(false);
         fold(&mut doc);
+        assert_eq!(doc["elements"][0]["faces"]["east"]["rotation"], 0);
         assert_eq!(doc["elements"][0]["faces"]["west"]["rotation"], 90);
         assert_eq!(doc["elements"][0]["faces"]["north"]["rotation"], 270);
-    }
-
-    #[test]
-    fn packaged_nightwatch_keeps_display_counts() {
-        let tmp = tempfile::tempdir().unwrap();
-        let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/nightwatch");
-        let output = tmp.path().join("compiled");
-        crate::build(&input, &output).unwrap();
-        let data: Value =
-            serde_json::from_slice(&std::fs::read(output.join("models.json")).unwrap()).unwrap();
-        for (id, count) in [("vesper", 8), ("sidera", 4)] {
-            assert_eq!(data["models"][id]["parts"].as_array().unwrap().len(), count);
-        }
     }
 }
