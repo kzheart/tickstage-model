@@ -1,0 +1,15 @@
+mobs:
+  watch:
+    entity: HUSK
+    health: 60
+    sight: 18
+    leash: 22
+    speed: 0.15
+    model:
+      provider: tickstage
+      id: vesper
+      animations: {idle: idle, walk: walk, cast: cast, hurt: hurt}
+    phases:
+      - id: start
+        skills:
+          - {id: "nightwatch:flare", target: point, range: 16, priority: 6, intervalTicks: 136}

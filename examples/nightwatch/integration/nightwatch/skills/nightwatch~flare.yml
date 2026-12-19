@@ -1,0 +1,16 @@
+id: nightwatch:flare
+name: 星焰
+target: {type: point, range: 16}
+cast: {duration: 34t, interruptible: true}
+cooldown: 112t
+recovery: {duration: 9t}
+release:
+  - area:
+      at: point
+      target: mob_players
+      shape: cylinder
+      radius: 2.5
+      height: 4
+      limit: 4
+      effects:
+        - damage: {amount: "2", type: magic}
