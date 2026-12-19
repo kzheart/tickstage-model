@@ -1,3 +1,4 @@
+mod mesh;
 mod textures;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, env, fs, path::Path};
@@ -44,12 +45,19 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
             source_sha256: pack::sha256_hex(src.as_bytes()),
         },
     );
+    // The cube exporter reports meshes separately. Preserve every other error.
+    let has_mesh = c.errors().any(|d| d.code == "mesh_not_expressible");
+    let mut failed = false;
     for d in &c.diagnostics {
+        if has_mesh && matches!(d.code.as_str(), "mesh_not_expressible" | "no_geometry") {
+            continue;
+        }
+        failed |= d.severity == "error";
         if d.severity != "info" && d.code != "sequence_texture_first_frame" {
             eprintln!("{id}: {d}")
         }
     }
-    if !c.ok() {
+    if failed {
         return Err(format!("{id}: geometry compilation failed"));
     }
     let m = &c.plan.model;
@@ -120,7 +128,7 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
             return Err(format!("duplicate clip {}", a.name));
         }
     }
-    let parts: Vec<_> = c
+    let mut parts: Vec<_> = c
         .plan
         .parts
         .iter()
@@ -137,6 +145,12 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
             json!({"bone":index(b),"local":transform(local),"item":p.item,"bright":p.fullbright()})
         })
         .collect();
+    if has_mesh {
+        mesh::append(src, m, id, &mut parts, &mut c.files)?;
+        if parts.is_empty() {
+            return Err("empty mesh".into());
+        }
+    }
     textures::animate(id, m, &mut c.files)?;
     assets.extend(c.files);
     Ok(json!({"bones":bones,"parts":parts,"sockets":sockets,"clips":clips}))

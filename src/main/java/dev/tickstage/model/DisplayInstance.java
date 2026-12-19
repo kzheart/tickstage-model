@@ -19,7 +19,7 @@ final class DisplayInstance implements ModelApi.Instance {
     private boolean masked;
     private final List<ItemDisplay> parts = new ArrayList<>();
     private final Set<UUID> viewers = new HashSet<>();
-    private final Matrix4f[] sent;
+    private Matrix4f[] sent;
     private final Matrix4f scratch = new Matrix4f();
     private Location root;
     private long age;
@@ -126,20 +126,23 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     void rebind(Catalog.Rig next) {
-        if (next == null || next.parts().length != sent.length) { close(); return; }
-        for (int i=0; i<sent.length; i++) {
+        if (next == null) { close(); return; }
+        boolean rebuild = next.parts().length != sent.length;
+        for (int i = 0; !rebuild && i < sent.length; i++) {
             var old = rig.parts()[i];
             var replacement = next.parts()[i];
-            if (!old.item().equals(replacement.item()) || old.bright() != replacement.bright()) {
-                close();
-                return;
-            }
+            rebuild = !old.item().equals(replacement.item()) || old.bright() != replacement.bright();
+        }
+        if (rebuild) {
+            discardParts();
+            sent = new Matrix4f[next.parts().length];
         }
         rig = next;
         pose = new Pose(next);
         pose.play(0, "idle", true, 0);
         pose.sample(0);
         age = 0;
+        if (rebuild && !suspended) spawnParts();
     }
 
     void tick() {
@@ -173,11 +176,11 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode, int fadeTicks, String rootBone) {
-        return !closed && pose.play(layer, animation, mode, age + 1, fadeTicks, rootBone);
+        return !closed && pose.play(layer, animation, mode, fadeTicks > 0 ? age : age + 1, fadeTicks, rootBone);
     }
 
     @Override public void stop(int layer, int fadeTicks) {
-        if (!closed) pose.stop(layer, age + 1, fadeTicks);
+        if (!closed) pose.stop(layer, age, fadeTicks);
     }
 
     @Override public void stop(int layer) { if (!closed) pose.stop(layer); }

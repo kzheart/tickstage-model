@@ -117,13 +117,26 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                         sender.sendMessage("TickstageModel invalid pack-url: " + bad.getMessage());
                         return;
                     }
+                    long budget = live.values().stream().map(m -> next.models().get(m.model))
+                        .filter(Objects::nonNull).mapToLong(r -> r.parts().length).sum();
+                    if (budget > getConfig().getInt("max-displays", 1024)) {
+                        sender.sendMessage("Reload exceeds display budget, keeping current instances");
+                        return;
+                    }
                     if (http != null) {
                         http.publish(next.sha1(), result.zip());
                         if (url.isBlank()) url = "http://127.0.0.1:" + http.port() + "/" + next.sha1() + ".zip";
                     }
                     viewers.reset(next.sha1(), url, getConfig().getBoolean("assume-pack-loaded"));
                     catalog = next;
-                    for (var instance : List.copyOf(live.values())) instance.rebind(next.models().get(instance.model));
+                    for (var instance : List.copyOf(live.values())) {
+                        try { instance.rebind(next.models().get(instance.model)); }
+                        catch (RuntimeException error) {
+                            instance.close();
+                            getLogger().warning("Rebind failed for " + instance.id() + ": " + error);
+                        }
+                    }
+                    reserved = live.values().stream().mapToInt(DisplayInstance::reserved).sum();
                     refreshViewers();
                     sender.sendMessage("TickstageModel loaded " + models() + " sha1=" + next.sha1());
                 });
