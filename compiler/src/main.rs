@@ -53,7 +53,7 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
         return Err(format!("{id}: geometry compilation failed"));
     }
     let m = &c.plan.model;
-    let bones:Vec<_>=m.bones.iter().map(|b|json!({"parent":index(b.parent),"offset":sub(b.origin,origin(m,b.parent)),"rotation":b.rotation})).collect();
+    let bones:Vec<_>=m.bones.iter().map(|b|json!({"name":b.name,"parent":index(b.parent),"offset":sub(b.origin,origin(m,b.parent)),"rotation":b.rotation})).collect();
     let mut sockets = BTreeMap::new();
     for l in &m.locators {
         let local = Mat4::translation(sub(l.position, origin(m, l.bone)))
@@ -240,6 +240,12 @@ mod tests {
         }
         fs::write(root.join("base.zip"), pack::zip(&BTreeMap::new())).unwrap();
         assert!(build(&root, &root.join("invalid")).is_err());
+        let old = BTreeMap::from([(
+            "pack.mcmeta".into(),
+            br#"{"pack":{"pack_format":1,"description":"old"}}"#.to_vec(),
+        )]);
+        fs::write(root.join("base.zip"), pack::zip(&old)).unwrap();
+        assert!(build(&root, &root.join("old")).is_err());
         fs::write(root.join("hero.bbmodel"), sample).unwrap();
         assert!(build(&root, &root.join("dup"))
             .unwrap_err()

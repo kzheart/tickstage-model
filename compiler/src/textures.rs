@@ -24,16 +24,14 @@ pub fn prepare(root: &Path, file: &Path) -> Result<String, String> {
             let name = ["relative_path", "path", "source", "name"]
                 .into_iter()
                 .filter_map(|key| tex[key].as_str())
-                .find(|s| !s.is_empty())
-                .ok_or_else(|| format!("missing PNG at slot {slot}"))?
-                .replace('\\', "/");
+                .map(|s| s.replace('\\', "/"))
+                .find(|s| {
+                    !Path::new(s).is_absolute()
+                        && !s.contains(':')
+                        && s.to_ascii_lowercase().ends_with(".png")
+                })
+                .ok_or_else(|| format!("expected a relative PNG at texture {slot}"))?;
             let relative = Path::new(&name);
-            if relative.is_absolute()
-                || name.contains(':')
-                || !name.to_ascii_lowercase().ends_with(".png")
-            {
-                return Err(format!("expected a relative PNG at texture {slot}"));
-            }
             let path = file
                 .parent()
                 .ok_or("missing parent")?
@@ -121,6 +119,17 @@ mod tests {
             meta["animation"],
             json!({"width":2,"height":2,"frametime":3,"frames":[1,0],"interpolate":true})
         );
+        fs::write(boss.join("fallback.png"), &png).unwrap();
+        doc["textures"][0]["relative_path"] = Value::Null;
+        doc["textures"][0]["path"] = json!("C:/artist/desktop/fallback.png");
+        doc["textures"][0]["name"] = json!("fallback.png");
+        let unused = doc["textures"][0].clone();
+        doc["textures"].as_array_mut().unwrap().push(unused);
+        fs::write(&path, doc.to_string()).unwrap();
+        let src = prepare(&root.canonicalize().unwrap(), &path).unwrap();
+        let mut files = BTreeMap::new();
+        crate::skeleton(&src, "guard", &mut files).unwrap();
+        assert!(files.contains_key("assets/tickstage_model/textures/item/guard/slot_2.png.mcmeta"));
         doc["textures"][0]["relative_path"] = json!("../../private.png");
         fs::write(&path, doc.to_string()).unwrap();
         assert!(prepare(&root.canonicalize().unwrap(), &path)

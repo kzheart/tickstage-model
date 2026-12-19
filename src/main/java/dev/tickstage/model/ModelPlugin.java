@@ -191,12 +191,19 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
             } else if (args.length == 2 && args[0].equals("remove")) {
                 instance(args[1]).close();
                 sender.sendMessage("Instance removed");
-            } else if (args.length >= 3 && args.length <= 4 && args[0].equals("play")) {
-                boolean loop = args.length == 4 && args[3].equals("loop");
-                sender.sendMessage(instance(args[1]).play(1, args[2], loop) ? "Playing " + args[2] : "Unknown clip");
-            } else if (args.length == 2 && args[0].equals("stop")) {
-                instance(args[1]).stop(1);
-                sender.sendMessage("Overlay stopped");
+            } else if (args.length >= 3 && args.length <= 7 && args[0].equals("play")) {
+                Mode mode = args.length >= 4 ? Mode.valueOf(args[3].toUpperCase(Locale.ROOT)) : Mode.ONCE;
+                int layer = args.length >= 5 ? Integer.parseInt(args[4]) : 1;
+                int fade = args.length >= 6 ? Integer.parseInt(args[5]) : 0;
+                String root = args.length == 7 ? args[6] : null;
+                sender.sendMessage(instance(args[1]).play(layer, args[2], mode, fade, root)
+                    ? "Playing " + args[2] : "Invalid clip, layer, fade or bone");
+            } else if (args.length >= 2 && args.length <= 4 && args[0].equals("stop")) {
+                int layer = args.length >= 3 ? Integer.parseInt(args[2]) : 1;
+                int fade = args.length == 4 ? Integer.parseInt(args[3]) : 0;
+                if (layer < 0 || layer >= 8 || fade < 0) throw new IllegalArgumentException("Invalid layer or fade");
+                instance(args[1]).stop(layer, fade);
+                sender.sendMessage("Stopping layer " + layer);
             } else if (args.length == 3 && args[0].equals("locator")) {
                 var m = instance(args[1]).locator(args[2]);
                 sender.sendMessage(m == null ? "Unknown locator" : "Locator " + m.m30() + " " + m.m31() + " " + m.m32());

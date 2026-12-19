@@ -11,7 +11,7 @@ import dev.tickstage.model.Catalog.*;
 
 class PoseTest {
     @Test void overlayReleasesAndInvalidClipsDoNotReplaceBase() {
-        var bones = new Bone[]{new Bone(-1, new float[3], new float[3])};
+        var bones = new Bone[]{new Bone("root",-1, new float[3], new float[3])};
         var clip = new Clip(0, 1, new float[]{1}, 0, false, new Track[]{new Track(0,0,new float[]{0,16,0})});
         var pose = new Pose(new Rig(bones,new Part[0],Map.of("test",new Socket(0,new Matrix4f().get(new float[16]))),Map.of("jump",clip)));
         assertTrue(pose.play(0,"jump",true,0));
@@ -27,7 +27,7 @@ class PoseTest {
     }
 
     @Test void loopBoundaryAndHold() {
-        var bones = new Bone[]{new Bone(-1, new float[3], new float[3])};
+        var bones = new Bone[]{new Bone("root",-1, new float[3], new float[3])};
         float[] track = new float[25*3];
         float[] weights = new float[25];
         java.util.Arrays.fill(weights, 1);

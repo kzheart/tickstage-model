@@ -10,7 +10,7 @@ import java.util.HexFormat;
 import java.util.Map;
 
 record Catalog(int version, String sha1, Map<String, Rig> models) {
-    record Bone(int parent, float[] offset, float[] rotation) {}
+    record Bone(String name, int parent, float[] offset, float[] rotation) {}
     record Part(int bone, float[] local, String item, boolean bright) {}
     record Socket(int bone, float[] local) {}
     record Track(int bone, int kind, float[] values) {}

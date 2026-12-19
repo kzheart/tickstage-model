@@ -1,6 +1,7 @@
 package dev.tickstage.model;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import org.joml.Matrix4f;
 import dev.tickstage.model.Catalog.*;
 
@@ -11,7 +12,10 @@ final class Pose {
     private final Matrix4f[] world;
     private final Matrix4f root = new Matrix4f().scaling(1f / 16);
     private final Layer[] layers = new Layer[8];
-    private record Layer(Clip clip, long start, ModelApi.Mode mode) {}
+    private record Layer(Clip clip, long start, ModelApi.Mode mode, BitSet mask) {}
+    private record Fade(long start, int duration, float[] bias, float[] gain) {}
+    private final Fade[] fades = new Fade[8];
+    private float[] before;
 
     Pose(Rig rig) {
         this.rig = rig;
@@ -25,48 +29,97 @@ final class Pose {
     }
 
     boolean play(int layer, String name, ModelApi.Mode mode, long tick) {
-        if (mode == null) return false;
+        return play(layer, name, mode, tick, 0, null);
+    }
+
+    boolean play(int layer, String name, ModelApi.Mode mode, long tick, int fadeTicks, String rootName) {
+        if (mode == null || name == null || fadeTicks < 0 || layer < 0 || layer >= layers.length) return false;
         Clip clip = rig.clips().get(name);
-        if (clip == null || layer < 0 || layer >= layers.length) return false;
-        layers[layer] = new Layer(clip, tick, mode);
+        if (clip == null) return false;
+        BitSet mask = null;
+        if (rootName != null) {
+            mask = new BitSet(rig.bones().length);
+            int found = 0;
+            for (int i = 0; i < rig.bones().length; i++) {
+                Bone bone = rig.bones()[i];
+                if (rootName.equals(bone.name())) {
+                    found++;
+                    mask.set(i);
+                } else if (bone.parent() >= 0 && mask.get(bone.parent())) mask.set(i);
+            }
+            if (found != 1) return false;
+        }
+        transition(layer, tick, fadeTicks);
+        layers[layer] = new Layer(clip, tick, mode, mask);
         return true;
     }
 
-    void stop(int layer) {
-        if (layer >= 0 && layer < layers.length) layers[layer] = null;
+    void stop(int layer) { stop(layer, 0, 0); }
+
+    void stop(int layer, long tick, int fadeTicks) {
+        if (layer < 0 || layer >= layers.length || fadeTicks < 0) return;
+        transition(layer, tick, fadeTicks);
+        layers[layer] = null;
     }
 
-    private void mix(int layer, long tick) {
-        Layer active = layers[layer];
-        if (active == null) return;
-        Clip clip = active.clip;
-        long elapsed = tick - active.start - clip.delay();
-        if (elapsed < 0) return;
-        if (active.mode == ModelApi.Mode.ONCE && elapsed > clip.ticks()) {
-            stop(layer);
+    private void transition(int layer, long tick, int duration) {
+        if (duration == 0) {
+            fades[layer] = null;
             return;
         }
+        // Freeze just this layer's affine effect on the channels below it.
+        // Evaluating at zero and one captures interrupted fades without chaining them.
+        if (before == null) before = new float[channels.length];
+        float[] bias = new float[channels.length], gain = new float[channels.length];
+        Arrays.fill(gain, 1f);
+        mix(layer, tick, bias);
+        mix(layer, tick, gain);
+        for (int i=0; i<gain.length; i++) gain[i] -= bias[i];
+        fades[layer] = new Fade(tick, duration, bias, gain);
+    }
+
+    private void mix(int layer, long tick, float[] output) {
+        Fade fade = fades[layer];
+        if (fade != null && tick - fade.start >= fade.duration) fade = fades[layer] = null;
+        if (fade != null) System.arraycopy(output,0,before,0,output.length);
+        Layer active = layers[layer];
+        if (active != null && !apply(active, tick, output)) layers[layer] = null;
+        if (fade != null) {
+            float t = Math.max(0, tick - fade.start) / (float) fade.duration;
+            for (int i=0; i<output.length; i++) {
+                float from = fade.gain[i] * before[i] + fade.bias[i];
+                output[i] = from + (output[i] - from) * t;
+            }
+        }
+    }
+
+    private boolean apply(Layer active, long tick, float[] output) {
+        Clip clip = active.clip;
+        long elapsed = tick - active.start - clip.delay();
+        if (elapsed < 0) return true;
+        if (active.mode == ModelApi.Mode.ONCE && elapsed > clip.ticks()) return false;
         long local = active.mode == ModelApi.Mode.LOOP ? elapsed % clip.period() : elapsed;
         int frame = (int) Math.min(local, clip.ticks());
         float weight = clip.weights()[frame];
-        if (weight == 0) return;
+        if (weight == 0) return true;
         for (Track track : clip.tracks()) {
+            if (active.mask != null && !active.mask.get(track.bone())) continue;
             int offset = track.bone() * 9 + track.kind() * 3;
             for (int axis = 0; axis < 3; axis++) {
                 float v = track.values()[frame * 3 + axis];
                 int i = offset + axis;
-                boolean scale = track.kind() == 2;
-                if (clip.replace()) channels[i] = scale ? 1 : 0;
-                if (scale) channels[i] *= 1 + (v - 1) * weight;
-                else channels[i] += v * weight;
+                if (clip.replace()) output[i] += (v - output[i]) * weight;
+                else if (track.kind() == 2) output[i] *= 1 + (v - 1) * weight;
+                else output[i] += v * weight;
             }
         }
+        return true;
     }
 
     void sample(long tick) {
         Arrays.fill(channels, 0);
         for (int i = 6; i < channels.length; i += 9) Arrays.fill(channels, i, i + 3, 1);
-        for (int i = 0; i < layers.length; i++) mix(i, tick);
+        for (int i = 0; i < layers.length; i++) mix(i, tick, channels);
         for (int i = 0; i < world.length; i++) {
             Bone bone = rig.bones()[i];
             int k = 9 * i;

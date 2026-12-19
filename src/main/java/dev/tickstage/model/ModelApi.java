@@ -21,7 +21,10 @@ public interface ModelApi {
         default boolean play(int layer, String animation, boolean loop) {
             return play(layer,animation,loop ? Mode.LOOP : Mode.ONCE);
         }
+        /** Fade the current layer into a clip. A null root selects all bones. */
+        boolean play(int layer, String animation, Mode mode, int fadeTicks, String rootBone);
         void stop(int layer);
+        void stop(int layer, int fadeTicks);
         /** World transform in blocks, or null for a missing locator or closed instance. */
         Matrix4f locator(String name);
         @Override void close();

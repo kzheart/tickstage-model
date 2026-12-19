@@ -172,6 +172,14 @@ final class DisplayInstance implements ModelApi.Instance {
         return !closed && pose.play(layer, animation, mode, age + 1);
     }
 
+    @Override public boolean play(int layer, String animation, ModelApi.Mode mode, int fadeTicks, String rootBone) {
+        return !closed && pose.play(layer, animation, mode, age + 1, fadeTicks, rootBone);
+    }
+
+    @Override public void stop(int layer, int fadeTicks) {
+        if (!closed) pose.stop(layer, age + 1, fadeTicks);
+    }
+
     @Override public void stop(int layer) { if (!closed) pose.stop(layer); }
 
     @Override public Matrix4f locator(String name) {
