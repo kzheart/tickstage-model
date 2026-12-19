@@ -186,6 +186,15 @@ final class DisplayInstance implements ModelApi.Instance {
         }
     }
 
+    // Only the death path may untrack the host. Live mobs must remain attackable.
+    void hideCorpse(LivingEntity dying) {
+        if (closed || suspended || dying != host || viewers.isEmpty()) return;
+        for (UUID viewer : viewers) {
+            Player player = Bukkit.getPlayer(viewer);
+            if (player != null) player.hideEntity(plugin, dying);
+        }
+    }
+
     void maskHost(boolean ready) {
         if (host == null) return;
         if (ready && !closed && !host.isInvisible()) {

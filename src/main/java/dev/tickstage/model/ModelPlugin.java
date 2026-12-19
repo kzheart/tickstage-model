@@ -77,6 +77,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     public void death(org.bukkit.event.entity.EntityDeathEvent event) {
         var model = byHost.get(event.getEntity().getUniqueId());
         if (model == null) return;
+        model.hideCorpse(event.getEntity());
         String clip = getConfig().getString("death-animations." + model.model,
             getConfig().getString("death-animation", "death"));
         if (clip.isBlank() || !model.finish(clip, 200)) model.close();
