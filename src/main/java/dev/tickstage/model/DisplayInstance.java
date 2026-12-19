@@ -131,7 +131,10 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     UUID hostId() { return hostId; }
-    int reserved() { return sent.length; }
+    int cost() { return sent.length; }
+    int reserved() { return suspended ? 0 : cost(); }
+    boolean suspended() { return suspended; }
+    boolean loaded() { return root.isChunkLoaded() || hostId != null && Bukkit.getEntity(hostId) != null; }
 
     boolean in(Chunk chunk) {
         return root.getWorld() == chunk.getWorld() && (root.getBlockX() >> 4) == chunk.getX()
@@ -140,6 +143,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     void suspend() {
         if (closed || suspended) return;
+        plugin.release(cost());
         suspended = true;
         discardParts();
         host = null;
@@ -159,6 +163,7 @@ final class DisplayInstance implements ModelApi.Instance {
             root.setPitch(0);
             plugin.restore(host,id);
         }
+        plugin.reserve(cost());
         suspended = false;
         spawnParts();
         return true;

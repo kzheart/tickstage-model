@@ -16,6 +16,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener {
     private final Map<UUID, DisplayInstance> live = new LinkedHashMap<>();
+    private final Map<UUID, DisplayInstance> byHost = new HashMap<>();
+    private final Set<DisplayInstance> waiting = new LinkedHashSet<>();
+    private boolean capacityChanged;
     private final PackViewers viewers = new PackViewers(this);
     private Catalog catalog;
     private Blueprints blueprints;
@@ -46,6 +49,10 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     }
 
     private void tick() {
+        if (capacityChanged) {
+            capacityChanged = false;
+            for (var instance : List.copyOf(waiting)) wake(instance);
+        }
         for (var model : List.copyOf(live.values())) {
             try { model.tick(); }
             catch (RuntimeException error) {
@@ -66,15 +73,46 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     private void clear() { List.copyOf(live.values()).forEach(DisplayInstance::close); }
 
     void forget(DisplayInstance model) {
-        if (live.remove(model.id(), model)) reserved -= model.reserved();
+        if (!live.remove(model.id(), model)) return;
+        if (model.hostId() != null) byHost.remove(model.hostId(), model);
+        waiting.remove(model);
+        release(model.reserved());
+    }
+
+    void release(int count) {
+        reserved -= count;
+        if (count > 0) capacityChanged = true;
+    }
+
+    private boolean fits(int count) {
+        return count <= getConfig().getInt("max-displays", 1024) - reserved;
+    }
+
+    private void wake(DisplayInstance model) {
+        waiting.remove(model);
+        if (!model.valid() || !model.suspended() || !model.loaded()) return;
+        if (!fits(model.cost())) {
+            waiting.add(model);
+            return;
+        }
+        try {
+            if (model.resume()) viewers.show(model);
+        } catch (RuntimeException failure) {
+            model.close();
+            getLogger().warning("Cannot restore " + model.id() + ": " + failure);
+        }
+    }
+
+    void reserve(int count) {
+        reserved += count;
     }
 
     void restore(LivingEntity host, UUID owner) {
         var pdc = host.getPersistentDataContainer();
         String tag = pdc.get(ownerKey, PersistentDataType.STRING);
         if (tag == null || (owner != null && !owner.toString().equals(tag))) return;
-        if (owner == null && live.values().stream().anyMatch(m -> m.id().toString().equals(tag)
-                && host.getUniqueId().equals(m.hostId()))) return;
+        DisplayInstance active = byHost.get(host.getUniqueId());
+        if (owner == null && active != null && active.id().toString().equals(tag) && !active.suspended()) return;
         if (!host.hasPotionEffect(PotionEffectType.INVISIBILITY)) host.setInvisible(false);
         pdc.remove(ownerKey);
     }
@@ -88,9 +126,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         if (live.isEmpty()) return;
         for (var instance : live.values()) {
             if (instance.size() != 0 || !instance.in(e.getChunk())) continue;
-            Bukkit.getScheduler().runTask(this, () -> {
-                if (instance.resume()) viewers.show(instance);
-            });
+            Bukkit.getScheduler().runTask(this, () -> wake(instance));
         }
     }
 
@@ -119,7 +155,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                         sender.sendMessage("TickstageModel invalid pack-url: " + bad.getMessage());
                         return;
                     }
-                    long budget = live.values().stream().map(m -> next.models().get(m.model))
+                    long budget = live.values().stream().filter(m -> !m.suspended()).map(m -> next.models().get(m.model))
                         .filter(Objects::nonNull).mapToLong(r -> r.parts().length).sum();
                     if (budget > getConfig().getInt("max-displays", 1024)) {
                         sender.sendMessage("Reload exceeds display budget, keeping current instances");
@@ -139,6 +175,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                         }
                     }
                     reserved = live.values().stream().mapToInt(DisplayInstance::reserved).sum();
+                    capacityChanged = true;
                     refreshViewers();
                     sender.sendMessage("TickstageModel loaded " + models() + " sha1=" + next.sha1());
                 });
@@ -159,7 +196,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
 
     @Override public Instance attach(String model, LivingEntity host) {
         if (host instanceof Player || !host.isValid() || host.isDead()) throw new IllegalArgumentException("Invalid host");
-        if (live.values().stream().anyMatch(v -> host.getUniqueId().equals(v.hostId())))
+        if (byHost.containsKey(host.getUniqueId()))
             throw new IllegalArgumentException("Host already modeled");
         return create(model, host.getLocation(), host);
     }
@@ -171,10 +208,13 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         at.checkFinite();
         if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4))
             throw new IllegalArgumentException("Chunk not loaded");
-        if (reserved + rig.parts().length > getConfig().getInt("max-displays", 1024)) throw new IllegalStateException("Display budget exceeded");
+        if (live.size() >= getConfig().getInt("max-instances", 4096))
+            throw new IllegalStateException("Instance budget exceeded");
+        if (!fits(rig.parts().length)) throw new IllegalStateException("Display budget exceeded");
         var instance = new DisplayInstance(this, model, rig, at, host);
         live.put(instance.id(), instance);
-        reserved += instance.reserved();
+        if (host != null) byHost.put(host.getUniqueId(), instance);
+        reserve(instance.reserved());
         try { viewers.show(instance); }
         catch (RuntimeException e) { instance.close(); throw e; }
         return instance;
@@ -200,7 +240,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         try {
             if (args.length == 1 && args[0].equals("list")) {
-                sender.sendMessage("Models=" + models() + " instances=" + live.keySet() + " displays=" + live.values().stream().mapToInt(DisplayInstance::size).sum() + " reserved=" + reserved);
+                sender.sendMessage("Models=" + models() + " instances=" + live.keySet() + " displays=" + live.values().stream().mapToInt(DisplayInstance::size).sum() + " reserved=" + reserved + " waiting=" + waiting.size());
             } else if (args.length == 1 && args[0].equals("reload")) {
                 load(sender);
             } else if (args.length == 2 && args[0].equals("spawn") && sender instanceof Player p) {
