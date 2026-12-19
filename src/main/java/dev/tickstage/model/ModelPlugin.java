@@ -3,6 +3,7 @@ package dev.tickstage.model;
 import java.io.IOException;
 import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.event.world.*;
 import org.bukkit.persistence.PersistentDataType;
@@ -76,9 +77,20 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     public void death(org.bukkit.event.entity.EntityDeathEvent event) {
         var model = byHost.get(event.getEntity().getUniqueId());
         if (model == null) return;
-        String clip = getConfig().getString("death-animation", "death");
+        String clip = getConfig().getString("death-animations." + model.model,
+            getConfig().getString("death-animation", "death"));
         if (clip.isBlank() || !model.finish(clip, 200)) model.close();
     }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void removed(EntityRemoveEvent event) {
+        if (event.getCause() == EntityRemoveEvent.Cause.UNLOAD || !(event.getEntity() instanceof LivingEntity)) return;
+        var model = byHost.get(event.getEntity().getUniqueId());
+        // Active instances are already checked in tick. Suspended instances have no tick.
+        if (model != null && model.suspended()) model.close();
+    }
+
+    void show(DisplayInstance model) { viewers.show(model); }
 
     void detach(DisplayInstance model) {
         if (model.hostId() != null) byHost.remove(model.hostId(), model);

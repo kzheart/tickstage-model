@@ -243,6 +243,7 @@ final class DisplayInstance implements ModelApi.Instance {
         pose.sample(age + 1);
         // Include the last sampled frame and keep the instance alive until the following tick.
         outroEnd = age + Math.min(maxTicks, clip.delay() + clip.ticks() + 1);
+        plugin.show(this);
         return true;
     }
 

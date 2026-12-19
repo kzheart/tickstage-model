@@ -11,3 +11,5 @@ http-bind: 127.0.0.1
 
 # 宿主死亡时尝试播放此动画，留空关闭。
 death-animation: death
+# 可按模型覆盖，例如 {vesper: death}。空字符串会关闭对应模型的自动退场。
+death-animations: {}
