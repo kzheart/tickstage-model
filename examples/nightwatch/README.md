@@ -30,3 +30,7 @@
 若使用随附的预编译发行包，在 Java 21、Paper 1.21.11 空白测试服中，将 runtime/TickstageModel.jar 放入 plugins，将 compiled 目录放入 plugins/TickstageModel，保持该插件的 blueprints 为空。首次启动生成配置，本机测试可设置 http-port 为 25985 后重启并接受资源包。内置服务默认只监听本机，远端客户端需要配置可访问的 pack-url。请勿覆盖现有模型库。
 
 如需编辑，请改用带编译器的插件，将发行包的 blueprints 内容放入插件同名目录并重载。无需同时安装两个 JAR。实拍中的神殿、粒子和场景照明不包含在发行包内。
+
+## 右键点灯
+
+生成星灯后执行 `/tmodel interact <UUID> 1.2 2.3 pulse`。已加载资源包的玩家可用主手右键播放一次第 1 层动画。用 `/tmodel interact <UUID>` 查看交互状态和成功次数，用 `/tmodel interact <UUID> off` 关闭。每盏启用的灯增加一个 Interaction 实体，随摆件卸载和恢复。重载删除对应动画时自动关闭。绑定生物不支持此命令。

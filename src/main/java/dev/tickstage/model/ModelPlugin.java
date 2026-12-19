@@ -2,6 +2,8 @@ package dev.tickstage.model;
 
 import java.io.IOException;
 import org.bukkit.event.*;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.event.world.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffectType;
@@ -178,6 +180,17 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         return instance;
     }
 
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGH)
+    public void interact(PlayerInteractEntityEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND || !(event.getRightClicked() instanceof Interaction entity)) return;
+        String owner = entity.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
+        if (owner == null) return;
+        DisplayInstance model;
+        try { model = live.get(UUID.fromString(owner)); }
+        catch (IllegalArgumentException ignored) { return; }
+        if (model != null && model.use(entity, event.getPlayer())) event.setCancelled(true);
+    }
+
     private DisplayInstance instance(String id) {
         var model = live.get(UUID.fromString(id));
         if (model == null) throw new IllegalArgumentException("Unknown instance");
@@ -201,6 +214,13 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                 if (!(Bukkit.getEntity(UUID.fromString(args[2])) instanceof LivingEntity host))
                     throw new IllegalArgumentException("Expected loaded living entity");
                 sender.sendMessage("Instance " + attach(args[1], host).id());
+            } else if (args.length >= 2 && args[0].equals("interact")) {
+                var model = instance(args[1]);
+                if (args.length == 3 && args[2].equals("off")) model.configure(null);
+                else if (args.length == 5) model.configure(new DisplayInstance.ClickBox(
+                    Float.parseFloat(args[2]), Float.parseFloat(args[3]), args[4]));
+                else if (args.length != 2) return false;
+                sender.sendMessage(model.interactionStatus());
             } else if (args.length == 2 && args[0].equals("remove")) {
                 instance(args[1]).close();
                 sender.sendMessage("Instance removed");

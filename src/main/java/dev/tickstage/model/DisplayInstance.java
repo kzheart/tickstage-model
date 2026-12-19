@@ -24,6 +24,66 @@ final class DisplayInstance implements ModelApi.Instance {
     private Location root;
     private long age;
     private boolean closed;
+    private ClickBox click;
+    private Interaction target;
+    private long clicks;
+
+    record ClickBox(float width, float height, String clip) {
+        ClickBox {
+            if (!(width > 0 && width <= 8 && height > 0 && height <= 8))
+                throw new IllegalArgumentException("Width and height must be in (0,8]");
+        }
+    }
+
+    void configure(ClickBox box) {
+        if (hostId != null) throw new IllegalArgumentException("Only standalone models support interaction");
+        if (box != null && !rig.clips().containsKey(box.clip()))
+            throw new IllegalArgumentException("Unknown animation");
+        if (box == null) {
+            removeTarget();
+        } else if (!suspended) {
+            if (target == null || !target.isValid()) spawnTarget(box);
+            else {
+                target.setInteractionWidth(box.width());
+                target.setInteractionHeight(box.height());
+            }
+        }
+        click = box;
+    }
+
+    private void spawnTarget(ClickBox box) {
+        Interaction entity = root.getWorld().spawn(root, Interaction.class, e -> {
+            e.setPersistent(false);
+            e.setVisibleByDefault(false);
+            e.setInteractionWidth(box.width());
+            e.setInteractionHeight(box.height());
+            e.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
+        });
+        if (!entity.isValid()) throw new IllegalStateException("Interaction spawn cancelled");
+        target = entity;
+        for (var viewer : viewers) {
+            Player player = Bukkit.getPlayer(viewer);
+            if (player != null) player.showEntity(plugin, target);
+        }
+    }
+
+    private void removeTarget() {
+        if (target != null) target.remove();
+        target = null;
+    }
+
+    boolean use(Interaction entity, Player player) {
+        if (closed || suspended || click == null || entity != target || !viewers.contains(player.getUniqueId())
+                || !player.canSee(entity) || player.getGameMode() == GameMode.SPECTATOR) return false;
+        if (!play(1, click.clip(), ModelApi.Mode.ONCE)) return false;
+        clicks++;
+        return true;
+    }
+
+    String interactionStatus() {
+        return "interaction=" + (click == null ? "off" : click.clip()) + " active="
+            + (target != null && target.isValid()) + " clicks=" + clicks;
+    }
 
     DisplayInstance(ModelPlugin plugin, String model, Catalog.Rig rig, Location at, LivingEntity host) {
         this.plugin = plugin;
@@ -60,6 +120,7 @@ final class DisplayInstance implements ModelApi.Instance {
                 parts.add(display);
                 if (!display.isValid()) throw new IllegalStateException("Display spawn cancelled");
             }
+            if (click != null) spawnTarget(click);
         } catch (RuntimeException e) {
             close();
             throw e;
@@ -108,8 +169,10 @@ final class DisplayInstance implements ModelApi.Instance {
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             for (var d : parts) p.showEntity(plugin, d);
+            if (target != null) p.showEntity(plugin, target);
         } else if (!ready && viewers.remove(viewer)) {
             for (var d : parts) p.hideEntity(plugin, d);
+            if (target != null) p.hideEntity(plugin, target);
         }
     }
 
@@ -137,6 +200,7 @@ final class DisplayInstance implements ModelApi.Instance {
             discardParts();
             sent = new Matrix4f[next.parts().length];
         }
+        if (click != null && !next.clips().containsKey(click.clip())) configure(null);
         rig = next;
         pose = new Pose(next);
         pose.play(0, "idle", true, 0);
@@ -205,6 +269,7 @@ final class DisplayInstance implements ModelApi.Instance {
             var player = Bukkit.getPlayer(viewer);
             if (player != null) visible(player, false);
         }
+        removeTarget();
         for (var d : parts) d.remove();
         parts.clear();
         viewers.clear();

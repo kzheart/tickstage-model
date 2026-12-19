@@ -28,6 +28,7 @@ Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版�
 | play <实例 UUID> <动画名> [once/loop/hold] [层] [过渡刻数] [骨骼名] | 默认第 1 层单次播放，骨骼名选择自身及全部子骨骼 |
 | stop <实例 UUID> [层] [过渡刻数] | 停止指定层并淡出，默认立即停止第 1 层 |
 | locator <实例 UUID> <挂点> | 读取当前世界坐标 |
+| interact <实例 UUID> [宽 高 动画名 或 off] | 给独立摆件设置主手右键动画，省略参数查询状态。宽高单位为格，均须大于 0 且不超过 8。 |
 | remove <实例 UUID> | 销毁模型，保留宿主 |
 
 在主线程用 Bukkit ServicesManager 获取 `dev.tickstage.model.ModelApi`。引用插件声明依赖 TickstageModel，编译时使用 provided，不要将 API 重复打包。实例支持 0–7 层、ONCE/LOOP/HOLD、挂点世界矩阵和幂等关闭。第 0 层默认尝试播放 idle。区块卸载时模型暂停播放并释放实体，保留实例 ID 和部件额度。重新加载时自动恢复。宿主死亡、模型不兼容或插件关闭后需重新创建。

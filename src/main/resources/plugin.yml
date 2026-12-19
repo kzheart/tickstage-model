@@ -6,7 +6,7 @@ commands:
   tmodel:
     description: 管理 Tickstage Model
     permission: tickstage.model.admin
-    usage: /tmodel list|reload|spawn|attach|play|stop|locator|remove
+    usage: /tmodel list|reload|spawn|attach|play|stop|locator|interact|remove
 permissions:
   tickstage.model.admin:
     default: op
