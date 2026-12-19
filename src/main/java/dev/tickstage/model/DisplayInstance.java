@@ -28,14 +28,8 @@ final class DisplayInstance implements ModelApi.Instance {
     private Interaction target;
     private long clicks;
 
-    record ClickBox(float width, float height, String clip) {
-        ClickBox {
-            if (!(width > 0 && width <= 8 && height > 0 && height <= 8))
-                throw new IllegalArgumentException("Width and height must be in (0,8]");
-        }
-    }
-
-    void configure(ClickBox box) {
+    @Override public void configure(ClickBox box) {
+        if (closed) throw new IllegalStateException("Instance is closed");
         if (hostId != null) throw new IllegalArgumentException("Only standalone models support interaction");
         if (box != null && !rig.clips().containsKey(box.clip()))
             throw new IllegalArgumentException("Unknown animation");
@@ -55,6 +49,7 @@ final class DisplayInstance implements ModelApi.Instance {
         Interaction entity = root.getWorld().spawn(root, Interaction.class, e -> {
             e.setPersistent(false);
             e.setVisibleByDefault(false);
+            e.setResponsive(true);
             e.setInteractionWidth(box.width());
             e.setInteractionHeight(box.height());
             e.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
@@ -73,11 +68,19 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     boolean use(Interaction entity, Player player) {
-        if (closed || suspended || click == null || entity != target || !viewers.contains(player.getUniqueId())
-                || !player.canSee(entity) || player.getGameMode() == GameMode.SPECTATOR) return false;
-        if (!play(1, click.clip(), ModelApi.Mode.ONCE)) return false;
-        clicks++;
+        ClickBox binding = click;
+        if (binding == null || !canUse(entity, player)) return false;
+        var event = new ModelInteractEvent(player, this, model, binding.clip());
+        // A synchronous listener can close the instance or replace its binding.
+        if (event.callEvent() && click == binding && canUse(entity, player)
+                && play(1, binding.clip(), ModelApi.Mode.ONCE)) clicks++;
         return true;
+    }
+
+    private boolean canUse(Interaction entity, Player player) {
+        return !closed && !suspended && entity == target && entity.isValid()
+            && player.getWorld() == entity.getWorld() && viewers.contains(player.getUniqueId())
+            && player.canSee(entity) && player.getGameMode() != GameMode.SPECTATOR;
     }
 
     String interactionStatus() {

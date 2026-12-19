@@ -52,3 +52,9 @@ Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版�
 - 以上验收限单客户端与本机 macOS ARM64，未覆盖多玩家混用、大规模压力或其他操作系统。
 
 - 对主仓去重后的 19 个样例连续两次打包，均生成 181 个部件且 ZIP 的 SHA-1 一致。客户端验证了外部贴图换帧、右臂遮罩、prism_ward 网格显隐重载（20 → 15 → 20 个部件且 ID 不变）。未逐个验收全部样例的画面。
+
+### 独立摆件交互
+
+在主线程调用 `instance.configure(new ModelApi.Instance.ClickBox(1.2f, 2.3f, "pulse"))`。同一个摆件最多创建一个交互实体，重复配置会更新它。传入 `null` 关闭交互。已关闭实例和绑定生物不接受配置。
+
+其他插件可以监听同步的 `dev.tickstage.model.ModelInteractEvent`，读取 getPlayer()、getInstance()、getModel() 和 getClip()。取消事件会阻止默认第 1 层单次动画。回调里关闭或重新配置实例也会阻止旧动画播放。点击次数只统计成功启动的默认动画。冷却、权限和任务条件由调用方管理。

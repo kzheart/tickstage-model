@@ -217,7 +217,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
             } else if (args.length >= 2 && args[0].equals("interact")) {
                 var model = instance(args[1]);
                 if (args.length == 3 && args[2].equals("off")) model.configure(null);
-                else if (args.length == 5) model.configure(new DisplayInstance.ClickBox(
+                else if (args.length == 5) model.configure(new Instance.ClickBox(
                     Float.parseFloat(args[2]), Float.parseFloat(args[3]), args[4]));
                 else if (args.length != 2) return false;
                 sender.sendMessage(model.interactionStatus());

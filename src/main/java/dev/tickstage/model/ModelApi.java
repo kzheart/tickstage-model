@@ -15,6 +15,16 @@ public interface ModelApi {
     enum Mode { ONCE, LOOP, HOLD }
 
     interface Instance extends AutoCloseable {
+        record ClickBox(float width, float height, String clip) {
+            public ClickBox {
+                if (clip == null || clip.isBlank()) throw new IllegalArgumentException("Missing animation");
+                if (!(width > 0 && width <= 8 && height > 0 && height <= 8))
+                    throw new IllegalArgumentException("Width and height must be in (0,8]");
+            }
+        }
+
+        /** Configure a standalone model's main-hand action. Pass null to disable it. */
+        void configure(ClickBox box);
         UUID id();
         boolean valid();
         boolean play(int layer, String animation, Mode mode);
