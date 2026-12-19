@@ -205,10 +205,7 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         if (click != null && !next.clips().containsKey(click.clip())) configure(null);
         rig = next;
-        pose = new Pose(next);
-        pose.play(0, "idle", true, 0);
-        pose.sample(0);
-        age = 0;
+        pose = pose.rebind(next, age);
         if (rebuild && !suspended) spawnParts();
     }
 

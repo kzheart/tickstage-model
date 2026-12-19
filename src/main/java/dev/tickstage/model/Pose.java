@@ -12,7 +12,7 @@ final class Pose {
     private final Matrix4f[] world;
     private final Matrix4f root = new Matrix4f().scaling(1f / 16);
     private final Layer[] layers = new Layer[8];
-    private record Layer(Clip clip, long start, ModelApi.Mode mode, BitSet mask) {}
+    private record Layer(String name, Clip clip, long start, ModelApi.Mode mode, String rootName, BitSet mask) {}
     private record Fade(long start, int duration, float[] bias, float[] gain) {}
     private final Fade[] fades = new Fade[8];
     private float[] before;
@@ -50,8 +50,21 @@ final class Pose {
             if (found != 1) return false;
         }
         transition(layer, tick, fadeTicks);
-        layers[layer] = new Layer(clip, tick, mode, mask);
+        layers[layer] = new Layer(name, clip, tick, mode, rootName, mask);
         return true;
+    }
+
+    Pose rebind(Rig next, long tick) {
+        Pose result = new Pose(next);
+        for (int i = 0; i < layers.length; i++) {
+            Layer layer = layers[i];
+            // Bind by name: bone indices and baked samples can change on reload.
+            if (layer != null && layer.mode == ModelApi.Mode.LOOP
+                    && result.play(i, layer.name, layer.mode, layer.start, 0, layer.rootName)) continue;
+            if (i == 0 && layer != null) result.play(0, "idle", true, tick);
+        }
+        result.sample(tick);
+        return result;
     }
 
     void stop(int layer) { stop(layer, 0, 0); }
