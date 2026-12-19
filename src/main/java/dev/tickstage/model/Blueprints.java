@@ -22,14 +22,22 @@ final class Blueprints {
 
     Result load() throws IOException {
         Path input = Files.createDirectories(root.resolve("blueprints"));
+        boolean build;
         try (var paths = Files.walk(input)) {
-            if (paths.noneMatch(p -> p.getFileName().toString().endsWith(".bbmodel")))
-                return new Result(Catalog.load(root.resolve("compiled")),root.resolve("compiled/resources.zip"));
+            build = paths.anyMatch(p -> p.getFileName().toString().endsWith(".bbmodel"));
         }
         Path work = Files.createTempDirectory(root, ".build-");
         try {
             Path output = work.resolve("output");
-            compile(work, input, output);
+            if (build) {
+                compile(work, input, output);
+            } else {
+                // Validate and publish the same bytes. Operators can replace compiled/ at any time.
+                Files.createDirectory(output);
+                Path source = root.resolve("compiled");
+                for (String file : new String[]{"models.json", "resources.zip"})
+                    Files.copy(source.resolve(file), output.resolve(file));
+            }
             Catalog next = Catalog.load(output);
             Path packs = Files.createDirectories(root.resolve("packs"));
             Files.move(output.resolve("resources.zip"), packs.resolve(next.sha1() + ".zip"),
