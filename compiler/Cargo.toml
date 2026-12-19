@@ -4,6 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-studio-actor-pack = { path = "../../tickstage/combat/actor-pack" }
-studio-model = { path = "../../tickstage/crates/model" }
+studio-actor-pack = { git = "https://github.com/kzheart/tickstage.git", rev = "3b688bcc16ac23ae7f775b6b8a9a998ac9f68601" }
+studio-model = { git = "https://github.com/kzheart/tickstage.git", rev = "3b688bcc16ac23ae7f775b6b8a9a998ac9f68601" }
 serde_json = "1"

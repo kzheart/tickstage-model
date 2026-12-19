@@ -194,6 +194,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 [[package]]
 name = "studio-actor-pack"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "serde_json",
  "studio-delivery",
@@ -204,6 +205,7 @@ dependencies = [
 [[package]]
 name = "studio-choreography"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "serde",
  "serde_json",
@@ -212,6 +214,7 @@ dependencies = [
 [[package]]
 name = "studio-core"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "serde",
  "serde_json",
@@ -220,6 +223,7 @@ dependencies = [
 [[package]]
 name = "studio-delivery"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "flate2",
  "serde",
@@ -234,6 +238,7 @@ dependencies = [
 [[package]]
 name = "studio-item-fx"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "png",
  "serde",
@@ -243,6 +248,7 @@ dependencies = [
 [[package]]
 name = "studio-model"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "png",
  "serde_json",
@@ -251,6 +257,7 @@ dependencies = [
 [[package]]
 name = "studio-spatial-fx"
 version = "0.1.0"
+source = "git+https://github.com/kzheart/tickstage.git?rev=3b688bcc16ac23ae7f775b6b8a9a998ac9f68601#3b688bcc16ac23ae7f775b6b8a9a998ac9f68601"
 dependencies = [
  "serde",
  "serde_json",

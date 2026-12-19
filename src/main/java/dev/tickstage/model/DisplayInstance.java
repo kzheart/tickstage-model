@@ -1,0 +1,124 @@
+package dev.tickstage.model;
+
+import java.util.*;
+import org.bukkit.*;
+import org.bukkit.entity.*;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+import org.joml.Matrix4f;
+
+final class DisplayInstance implements ModelApi.Instance {
+    private final ModelPlugin plugin;
+    private final UUID id = UUID.randomUUID();
+    private final LivingEntity host;
+    private final Pose pose;
+    private final List<ItemDisplay> parts = new ArrayList<>();
+    private final Set<UUID> viewers = new HashSet<>();
+    private final Matrix4f[] sent;
+    private final Matrix4f scratch = new Matrix4f();
+    private Location root;
+    private long age;
+    private boolean closed;
+
+    DisplayInstance(ModelPlugin plugin, Catalog.Rig rig, Location at, LivingEntity host) {
+        this.plugin = plugin;
+        this.host = host;
+        root = at.clone();
+        root.setPitch(0);
+        pose = new Pose(rig);
+        pose.play(0, "idle", true, 0);
+        pose.sample(0);
+        sent = new Matrix4f[rig.parts().length];
+        try {
+            for (int i = 0; i < sent.length; i++) {
+                Catalog.Part part = rig.parts()[i];
+                Matrix4f matrix = sent[i] = pose.part(i, new Matrix4f());
+                ItemStack stack = new ItemStack(Material.PAPER);
+                stack.editMeta(meta -> meta.setItemModel(Objects.requireNonNull(NamespacedKey.fromString(part.item()))));
+                ItemDisplay display = root.getWorld().spawn(root, ItemDisplay.class, d -> {
+                    d.setPersistent(false);
+                    d.setVisibleByDefault(false);
+                    d.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
+                    d.setItemStack(stack);
+                    d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                    d.setInterpolationDuration(1);
+                    d.setTeleportDuration(1);
+                    d.setTransformationMatrix(matrix);
+                    if (part.bright()) d.setBrightness(new Display.Brightness(15, 15));
+                });
+                parts.add(display);
+                if (!display.isValid()) throw new IllegalStateException("Display spawn cancelled");
+            }
+        } catch (RuntimeException e) {
+            close();
+            throw e;
+        }
+    }
+
+    UUID hostId() { return host == null ? null : host.getUniqueId(); }
+    int size() { return parts.size(); }
+    @Override public UUID id() { return id; }
+    @Override public boolean valid() { return !closed; }
+
+    void visible(Player p, boolean ready) {
+        UUID viewer = p.getUniqueId();
+        if (ready && !closed && viewers.add(viewer)) {
+            for (var d : parts) p.showEntity(plugin, d);
+            if (host != null) p.hideEntity(plugin, host);
+        } else if (!ready && viewers.remove(viewer)) {
+            if (host != null) p.showEntity(plugin, host);
+            for (var d : parts) p.hideEntity(plugin, d);
+        }
+    }
+
+    void tick() {
+        if (host != null && (!host.isValid() || host.isDead() || host.getWorld() != root.getWorld())) {
+            close();
+            return;
+        }
+        Location next = host == null ? root : host.getLocation();
+        next.setPitch(0);
+        boolean move = next.distanceSquared(root) > 1e-8 || Math.abs(next.getYaw() - root.getYaw()) > .01;
+        pose.sample(++age);
+        for (int i = 0; i < parts.size(); i++) {
+            ItemDisplay d = parts.get(i);
+            if (!d.isValid() || (move && !d.teleport(next))) {
+                close();
+                return;
+            }
+            pose.part(i, scratch);
+            if (!sent[i].equals(scratch, 1e-5f)) {
+                d.setInterpolationDelay(0);
+                d.setTransformationMatrix(scratch);
+                sent[i].set(scratch);
+            }
+        }
+        if (move) root = next;
+    }
+
+    @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {
+        return !closed && pose.play(layer, animation, mode, age + 1);
+    }
+
+    @Override public void stop(int layer) { if (!closed) pose.stop(layer); }
+
+    @Override public Matrix4f locator(String name) {
+        Matrix4f local = closed ? null : pose.locator(name);
+        if (local == null) return null;
+        return new Matrix4f().translation((float)root.getX(), (float)root.getY(), (float)root.getZ())
+            .rotateY((float)-Math.toRadians(root.getYaw())).mul(local);
+    }
+
+    @Override public void close() {
+        if (closed) return;
+        closed = true;
+        plugin.forget(this);
+        for (var viewer : List.copyOf(viewers)) {
+            var player = Bukkit.getPlayer(viewer);
+            if (player != null) visible(player, false);
+        }
+        for (var d : parts) d.remove();
+        parts.clear();
+        viewers.clear();
+    }
+}

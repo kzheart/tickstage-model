@@ -1,0 +1,149 @@
+package dev.tickstage.model;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import org.bukkit.*;
+import org.bukkit.command.*;
+import org.bukkit.entity.*;
+import org.bukkit.plugin.ServicePriority;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public final class ModelPlugin extends JavaPlugin implements ModelApi {
+    private final Map<UUID, DisplayInstance> live = new LinkedHashMap<>();
+    private final PackViewers viewers = new PackViewers(this);
+    private Catalog catalog;
+    private boolean loading;
+    private int count;
+    NamespacedKey ownerKey;
+
+    @Override public void onEnable() {
+        ownerKey = new NamespacedKey(this, "instance");
+        saveDefaultConfig();
+        getServer().getPluginManager().registerEvents(viewers, this);
+        getServer().getServicesManager().register(ModelApi.class, this, this, ServicePriority.Normal);
+        getServer().getScheduler().runTaskTimer(this, this::tick, 1, 1);
+        load(getServer().getConsoleSender());
+    }
+
+    private void tick() {
+        for (var model : List.copyOf(live.values())) {
+            try { model.tick(); }
+            catch (RuntimeException error) {
+                getLogger().warning("Closing " + model.id() + ": " + error);
+                model.close();
+            }
+        }
+    }
+
+    @Override public void onDisable() {
+        clear();
+        viewers.clear();
+        catalog = null;
+    }
+
+    private void clear() { List.copyOf(live.values()).forEach(DisplayInstance::close); }
+
+    void forget(DisplayInstance model) {
+        if (live.remove(model.id(), model)) count -= model.size();
+    }
+
+    void visibility(Player player, boolean ready) {
+        for (var instance : live.values()) instance.visible(player, ready);
+    }
+
+    private void load(CommandSender sender) {
+        if (loading) { sender.sendMessage("Model reload already running"); return; }
+        loading = true;
+        var dir = getDataFolder().toPath().resolve("compiled");
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                Catalog next = Catalog.load(dir);
+                getServer().getScheduler().runTask(this, () -> {
+                    loading = false;
+                    reloadConfig();
+                    clear();
+                    catalog = next;
+                    viewers.reset(next.sha1());
+                    sender.sendMessage("TickstageModel loaded " + models() + " sha1=" + next.sha1());
+                });
+            } catch (IOException | RuntimeException e) {
+                if (isEnabled()) getServer().getScheduler().runTask(this, () -> {
+                    loading = false;
+                    sender.sendMessage("TickstageModel load failed: " + e);
+                });
+            }
+        });
+    }
+
+    @Override public Set<String> models() {
+        return catalog == null ? Set.of() : Set.copyOf(catalog.models().keySet());
+    }
+
+    @Override public Instance spawn(String model, Location at) { return create(model, at, null); }
+
+    @Override public Instance attach(String model, LivingEntity host) {
+        if (host instanceof Player || !host.isValid() || host.isDead()) throw new IllegalArgumentException("Invalid host");
+        if (live.values().stream().anyMatch(v -> host.getUniqueId().equals(v.hostId())))
+            throw new IllegalArgumentException("Host already modeled");
+        return create(model, host.getLocation(), host);
+    }
+
+    private DisplayInstance create(String model, Location at, LivingEntity host) {
+        if (!isEnabled() || !Bukkit.isPrimaryThread()) throw new IllegalStateException("Requires active main thread");
+        var rig = catalog == null ? null : catalog.models().get(model);
+        if (rig == null) throw new IllegalArgumentException("Unknown model: " + model);
+        at.checkFinite();
+        if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4))
+            throw new IllegalArgumentException("Chunk not loaded");
+        if (count + rig.parts().length > 1024) throw new IllegalStateException("Display budget exceeded");
+        var instance = new DisplayInstance(this, rig, at, host);
+        live.put(instance.id(), instance);
+        count += instance.size();
+        try { viewers.show(instance); }
+        catch (RuntimeException e) { instance.close(); throw e; }
+        return instance;
+    }
+
+    private DisplayInstance instance(String id) {
+        var model = live.get(UUID.fromString(id));
+        if (model == null) throw new IllegalArgumentException("Unknown instance");
+        return model;
+    }
+
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        try {
+            if (args.length == 1 && args[0].equals("list")) {
+                sender.sendMessage("Models=" + models() + " instances=" + live.keySet() + " displays=" + count);
+            } else if (args.length == 1 && args[0].equals("reload")) {
+                load(sender);
+            } else if (args.length == 2 && args[0].equals("spawn") && sender instanceof Player p) {
+                sender.sendMessage("Instance " + spawn(args[1], p.getLocation()).id());
+            } else if (args.length == 6 && args[0].equals("spawn")) {
+                World w = Bukkit.getWorld(args[2]);
+                if (w == null) throw new IllegalArgumentException("Unknown world");
+                Location at = new Location(w, Double.parseDouble(args[3]), Double.parseDouble(args[4]), Double.parseDouble(args[5]));
+                sender.sendMessage("Instance " + spawn(args[1], at).id());
+            } else if (args.length == 3 && args[0].equals("attach")) {
+                if (!(Bukkit.getEntity(UUID.fromString(args[2])) instanceof LivingEntity host))
+                    throw new IllegalArgumentException("Expected loaded living entity");
+                sender.sendMessage("Instance " + attach(args[1], host).id());
+            } else if (args.length == 2 && args[0].equals("remove")) {
+                instance(args[1]).close();
+                sender.sendMessage("Instance removed");
+            } else if (args.length >= 3 && args.length <= 4 && args[0].equals("play")) {
+                boolean loop = args.length == 4 && args[3].equals("loop");
+                sender.sendMessage(instance(args[1]).play(1, args[2], loop) ? "Playing " + args[2] : "Unknown clip");
+            } else if (args.length == 2 && args[0].equals("stop")) {
+                instance(args[1]).stop(1);
+                sender.sendMessage("Overlay stopped");
+            } else if (args.length == 3 && args[0].equals("locator")) {
+                var m = instance(args[1]).locator(args[2]);
+                sender.sendMessage(m == null ? "Unknown locator" : "Locator " + m.m30() + " " + m.m31() + " " + m.m32());
+            } else return false;
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            sender.sendMessage("TickstageModel: " + e.getMessage());
+        }
+        return true;
+    }
+}

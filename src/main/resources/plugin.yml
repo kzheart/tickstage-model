@@ -1,0 +1,12 @@
+name: TickstageModel
+version: 0.1.0-SNAPSHOT
+main: dev.tickstage.model.ModelPlugin
+api-version: '1.21.11'
+commands:
+  tmodel:
+    description: 管理 Tickstage Model
+    permission: tickstage.model.admin
+    usage: /tmodel list|reload|spawn|attach|play|stop|locator|remove
+permissions:
+  tickstage.model.admin:
+    default: op

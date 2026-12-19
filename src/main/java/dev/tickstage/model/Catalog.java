@@ -14,15 +14,22 @@ record Catalog(int version, String sha1, Map<String, Rig> models) {
     record Part(int bone, float[] local, String item, boolean bright) {}
     record Socket(int bone, float[] local) {}
     record Track(int bone, int kind, float[] values) {}
-    record Clip(int ticks, int delay, boolean replace, Track[] tracks) {}
+    record Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks) {}
     record Rig(Bone[] bones, Part[] parts, Map<String, Socket> sockets, Map<String, Clip> clips) {}
 
     static Catalog load(Path root) throws IOException {
+        try { return read(root); }
+        catch (com.google.gson.JsonParseException | NullPointerException e) {
+            throw new IOException("Malformed or incomplete model catalog", e);
+        }
+    }
+
+    private static Catalog read(Path root) throws IOException {
         Catalog catalog;
         try (var reader = Files.newBufferedReader(root.resolve("models.json"))) {
             catalog = new Gson().fromJson(reader, Catalog.class);
         }
-        if (catalog.version != 1 || catalog.models.isEmpty()) throw new IOException("Unsupported or empty catalog");
+        if (catalog.version != 2 || catalog.models.isEmpty()) throw new IOException("Unsupported or empty catalog");
         try {
             var hash = MessageDigest.getInstance("SHA-1");
             try (var in = Files.newInputStream(root.resolve("resources.zip"))) {
@@ -57,8 +64,9 @@ record Catalog(int version, String sha1, Map<String, Rig> models) {
         }
         for (Socket s : r.sockets.values()) check(s.bone, n, s.local, 16);
         for (Clip c : r.clips.values()) {
-            if (c.ticks < 0 || c.ticks > 6000 || c.delay < 0 || c.delay > 6000)
+            if (c.period < 1 || c.period > 6000 || c.ticks < 0 || c.ticks > 6000 || c.delay < 0 || c.delay > 6000)
                 throw new IOException("Invalid timeline");
+            check(-1,n,c.weights,c.ticks+1);
             for (Track t : c.tracks) {
                 if (t.bone < 0 || t.kind < 0 || t.kind > 2) throw new IOException("Invalid channel");
                 check(t.bone, n, t.values, 3 * (c.ticks + 1));

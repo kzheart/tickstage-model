@@ -69,7 +69,24 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
     }
     let mut clips = BTreeMap::new();
     for a in &m.animations {
-        let frames = ((a.length + a.loop_delay) * 20.).round() as usize;
+        let frames = (a.length * 20.).round() as usize;
+        let period = (((a.length + a.loop_delay) * 20.).round() as usize).max(1);
+        let contexts: Vec<_> = (0..=frames)
+            .map(|i| {
+                let t = i as f32 / 20.;
+                EvalCtx {
+                    anim_time: t.min(a.length),
+                    life_time: t,
+                }
+            })
+            .collect();
+        let weights: Vec<_> = contexts
+            .iter()
+            .map(|ctx| a.blend_weight.eval(ctx))
+            .collect();
+        if weights.iter().any(|w| !w.is_finite()) {
+            return Err("invalid blend weight".into());
+        }
         let mut tracks = vec![];
         for tr in &a.tracks {
             for ch in &tr.channels {
@@ -83,16 +100,8 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
                     }
                 };
                 let mut values = Vec::new();
-                for i in 0..=frames {
-                    let t = i as f32 / 20.;
-                    let ctx = EvalCtx {
-                        anim_time: t.min(a.length),
-                        life_time: t,
-                    };
-                    let w = a.blend_weight.eval(&ctx);
-                    let base = if kind == 2 { 1. } else { 0. };
-                    for v in ch.sample(&ctx) {
-                        let x = base + (v - base) * w;
+                for ctx in &contexts {
+                    for x in ch.sample(ctx) {
                         if !x.is_finite() {
                             return Err("non-finite animation".into());
                         }
@@ -105,7 +114,7 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
         if !a.events.is_empty() {
             eprintln!("{id}: {} event keys skipped", a.name)
         }
-        let clip = json!({"ticks":frames,"delay":(a.start_delay*20.).round() as usize,"replace":a.override_previous,"tracks":tracks});
+        let clip = json!({"ticks":frames,"period":period,"weights":weights,"delay":(a.start_delay*20.).round() as usize,"replace":a.override_previous,"tracks":tracks});
         if clips.insert(&a.name, clip).is_some() {
             return Err(format!("duplicate clip {}", a.name));
         }
@@ -131,19 +140,26 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
     Ok(json!({"bones":bones,"parts":parts,"sockets":sockets,"clips":clips}))
 }
 
+fn collect(dir: &Path, paths: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let e = entry.map_err(|e| e.to_string())?;
+        let ty = e.file_type().map_err(|e| e.to_string())?;
+        if ty.is_dir() {
+            collect(&e.path(), paths)?
+        } else if ty.is_file() && e.path().extension().is_some_and(|x| x == "bbmodel") {
+            paths.push(e.path())
+        }
+    }
+    Ok(())
+}
+
 fn build(input: &Path, out: &Path) -> Result<(), String> {
     let mut files = BTreeMap::from([("pack.mcmeta".into(), pack::mcmeta("Tickstage Model"))]);
     let mut rigs = BTreeMap::new();
-    let mut paths = fs::read_dir(input)
-        .map_err(|e| e.to_string())?
-        .map(|e| e.map(|f| f.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let mut paths = vec![];
+    collect(input, &mut paths)?;
     paths.sort();
     for path in paths {
-        if path.extension().and_then(|s| s.to_str()) != Some("bbmodel") {
-            continue;
-        }
         let id = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -154,6 +170,9 @@ fn build(input: &Path, out: &Path) -> Result<(), String> {
             || fs::metadata(&path).map_err(|e| e.to_string())?.len() > 32 * 1024 * 1024
         {
             return Err(format!("invalid model file: {id}"));
+        }
+        if rigs.contains_key(id) {
+            return Err(format!("duplicate model id: {id}"));
         }
         let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
         rigs.insert(
@@ -166,13 +185,20 @@ fn build(input: &Path, out: &Path) -> Result<(), String> {
     }
     let base = input.join("base.zip");
     if base.exists() {
+        if base.is_symlink() {
+            return Err("base.zip cannot be a symlink".into());
+        }
         let prior = pack::read_zip(&fs::read(base).map_err(|e| e.to_string())?)?;
         let (merged, report) = pack::merge(&prior, &files, "Tickstage Model");
         files = merged.ok_or_else(|| report.to_json().to_string())?;
-        files.insert("pack.mcmeta".into(), prior["pack.mcmeta"].clone());
+        // Keep validated overlay/filter metadata belonging to the base pack.
+        let meta = prior
+            .get("pack.mcmeta")
+            .ok_or("base.zip lacks pack.mcmeta")?;
+        files.insert("pack.mcmeta".into(), meta.clone());
     }
     let zip = pack::zip(&files);
-    let catalog = json!({"version":1,"sha1":pack::hashes(&zip)["sha1"],"models":rigs});
+    let catalog = json!({"version":2,"sha1":pack::hashes(&zip)["sha1"],"models":rigs});
     fs::create_dir(out).map_err(|e| e.to_string())?;
     fs::write(out.join("resources.zip"), zip).map_err(|e| e.to_string())?;
     fs::write(out.join("models.json"), catalog.to_string()).map_err(|e| e.to_string())
@@ -191,11 +217,41 @@ mod tests {
     use studio_model::{Layer, LoopMode, Playback};
 
     #[test]
+    fn nested_and_duplicate_ids() {
+        let root = env::temp_dir().join(format!("model-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let nested = root.join("boss");
+        fs::create_dir(&nested).unwrap();
+        let sample =
+            studio_actor_pack::samples::hero_ex(studio_actor_pack::samples::Role::Guardian, true)
+                .to_string();
+        fs::write(nested.join("hero.bbmodel"), &sample).unwrap();
+        let out = root.join("a");
+        build(&root, &out).unwrap();
+        build(&root, &root.join("b")).unwrap();
+        for file in ["resources.zip", "models.json"] {
+            assert_eq!(
+                fs::read(out.join(file)).unwrap(),
+                fs::read(root.join("b").join(file)).unwrap()
+            );
+        }
+        fs::write(root.join("base.zip"), pack::zip(&BTreeMap::new())).unwrap();
+        assert!(build(&root, &root.join("invalid")).is_err());
+        fs::write(root.join("hero.bbmodel"), sample).unwrap();
+        assert!(build(&root, &root.join("dup"))
+            .unwrap_err()
+            .contains("duplicate model"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn emit_reference() {
         let Some(path) = env::var_os("MODEL_PARITY") else {
             return;
         };
-        let src = fs::read_to_string(Path::new(&path).join("hero_guardian.bbmodel")).unwrap();
+        use studio_actor_pack::samples::{hero_ex, Role};
+        let src = hero_ex(Role::Guardian, true).to_string();
+        fs::write(Path::new(&path).join("hero_guardian.bbmodel"), &src).unwrap();
         let c = compile::compile(
             &src,
             &CompileOptions {

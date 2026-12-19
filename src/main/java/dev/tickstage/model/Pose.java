@@ -11,7 +11,7 @@ final class Pose {
     private final Matrix4f[] world;
     private final Matrix4f root = new Matrix4f().scaling(1f / 16);
     private final Layer[] layers = new Layer[8];
-    private record Layer(Clip clip, long start, boolean loop) {}
+    private record Layer(Clip clip, long start, ModelApi.Mode mode) {}
 
     Pose(Rig rig) {
         this.rig = rig;
@@ -21,9 +21,14 @@ final class Pose {
     }
 
     boolean play(int layer, String name, boolean loop, long tick) {
+        return play(layer,name,loop ? ModelApi.Mode.LOOP : ModelApi.Mode.ONCE,tick);
+    }
+
+    boolean play(int layer, String name, ModelApi.Mode mode, long tick) {
+        if (mode == null) return false;
         Clip clip = rig.clips().get(name);
         if (clip == null || layer < 0 || layer >= layers.length) return false;
-        layers[layer] = new Layer(clip, tick, loop);
+        layers[layer] = new Layer(clip, tick, mode);
         return true;
     }
 
@@ -37,19 +42,23 @@ final class Pose {
         Clip clip = active.clip;
         long elapsed = tick - active.start - clip.delay();
         if (elapsed < 0) return;
-        if (!active.loop && elapsed > clip.ticks()) {
+        if (active.mode == ModelApi.Mode.ONCE && elapsed > clip.ticks()) {
             stop(layer);
             return;
         }
-        int frame = active.loop ? (int) (elapsed % Math.max(1, clip.ticks())) : (int) elapsed;
+        long local = active.mode == ModelApi.Mode.LOOP ? elapsed % clip.period() : elapsed;
+        int frame = (int) Math.min(local, clip.ticks());
+        float weight = clip.weights()[frame];
+        if (weight == 0) return;
         for (Track track : clip.tracks()) {
             int offset = track.bone() * 9 + track.kind() * 3;
             for (int axis = 0; axis < 3; axis++) {
                 float v = track.values()[frame * 3 + axis];
                 int i = offset + axis;
-                if (clip.replace()) channels[i] = v;
-                else if (track.kind() == 2) channels[i] *= v;
-                else channels[i] += v;
+                boolean scale = track.kind() == 2;
+                if (clip.replace()) channels[i] = scale ? 1 : 0;
+                if (scale) channels[i] *= 1 + (v - 1) * weight;
+                else channels[i] += v * weight;
             }
         }
     }
@@ -78,7 +87,11 @@ final class Pose {
     }
 
     Matrix4f locator(String name) {
+        return locator(name, new Matrix4f());
+    }
+
+    Matrix4f locator(String name, Matrix4f out) {
         Socket socket = rig.sockets().get(name);
-        return socket == null ? null : parent(socket.bone()).mul(new Matrix4f().set(socket.local()), new Matrix4f());
+        return socket == null ? null : parent(socket.bone()).mul(out.set(socket.local()), out);
     }
 }
