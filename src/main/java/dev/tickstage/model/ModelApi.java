@@ -27,6 +27,8 @@ public interface ModelApi {
         void configure(ClickBox box);
         UUID id();
         boolean valid();
+        /** Detach and play an outro once. Returns false without changing an unavailable instance. */
+        default boolean finish(String animation, int maxTicks) { return false; }
         boolean play(int layer, String animation, Mode mode);
         default boolean play(int layer, String animation, boolean loop) {
             return play(layer,animation,loop ? Mode.LOOP : Mode.ONCE);

@@ -34,3 +34,9 @@
 ## 右键点灯
 
 生成星灯后执行 `/tmodel interact <UUID> 1.2 2.3 pulse`。已加载资源包的玩家可用主手右键播放一次第 1 层动画。用 `/tmodel interact <UUID>` 查看交互状态和成功次数，用 `/tmodel interact <UUID> off` 关闭。每盏启用的灯增加一个 Interaction 实体，随摆件卸载和恢复。重载删除对应动画时自动关闭。绑定生物不支持此命令。
+
+## 收翼退场
+
+夜枭提供 2.8 秒的 death 动画。对已生成的夜枭执行 `/tmodel finish <UUID> death 60`，它会收翼、转动星环并缩小消失。绑定普通生物后，宿主死亡自动触发该动画。若由其他插件管理生物，死亡时应允许 Model 接管播放，主动 remove 则立即清理。
+
+三插件联调配置见 integration 目录。需另外安装带 Tickstage 模型桥的 Mobs 和支持技能包的 Skill。

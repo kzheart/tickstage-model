@@ -8,3 +8,6 @@ max-instances: 4096
 # 设置端口后重启。默认只监听回环。远程玩家需另配可访问的 pack-url。
 http-port: 0
 http-bind: 127.0.0.1
+
+# 宿主死亡时尝试播放此动画，留空关闭。
+death-animation: death

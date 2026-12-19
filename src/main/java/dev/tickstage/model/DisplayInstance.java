@@ -10,7 +10,7 @@ import org.joml.Matrix4f;
 final class DisplayInstance implements ModelApi.Instance {
     private final ModelPlugin plugin;
     private final UUID id = UUID.randomUUID();
-    private final UUID hostId;
+    private UUID hostId;
     private LivingEntity host;
     private boolean suspended;
     private Pose pose;
@@ -24,12 +24,13 @@ final class DisplayInstance implements ModelApi.Instance {
     private Location root;
     private long age;
     private boolean closed;
+    private long outroEnd;
     private ClickBox click;
     private Interaction target;
     private long clicks;
 
     @Override public void configure(ClickBox box) {
-        if (closed) throw new IllegalStateException("Instance is closed");
+        if (closed || outroEnd > 0) throw new IllegalStateException("Instance is closed or finishing");
         if (hostId != null) throw new IllegalArgumentException("Only standalone models support interaction");
         if (box != null && !rig.clips().containsKey(box.clip()))
             throw new IllegalArgumentException("Unknown animation");
@@ -134,7 +135,7 @@ final class DisplayInstance implements ModelApi.Instance {
     int cost() { return sent.length; }
     int reserved() { return suspended ? 0 : cost(); }
     boolean suspended() { return suspended; }
-    boolean loaded() { return root.isChunkLoaded() || hostId != null && Bukkit.getEntity(hostId) != null; }
+    boolean loaded() { return hostId == null ? root.isChunkLoaded() : Bukkit.getEntity(hostId) != null; }
 
     boolean in(Chunk chunk) {
         return root.getWorld() == chunk.getWorld() && (root.getBlockX() >> 4) == chunk.getX()
@@ -143,6 +144,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     void suspend() {
         if (closed || suspended) return;
+        if (outroEnd > 0 || host != null && !host.isPersistent()) { close(); return; }
         plugin.release(cost());
         suspended = true;
         discardParts();
@@ -150,7 +152,7 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     boolean resume() {
-        if (closed || !suspended || !root.getWorld().isChunkLoaded(root.getBlockX() >> 4, root.getBlockZ() >> 4))
+        if (closed || !suspended || !loaded())
             return false;
         if (hostId != null) {
             if (!(Bukkit.getEntity(hostId) instanceof LivingEntity entity) || !entity.isValid()
@@ -197,7 +199,7 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     void rebind(Catalog.Rig next) {
-        if (next == null) { close(); return; }
+        if (next == null || outroEnd > 0) { close(); return; }
         boolean rebuild = next.parts().length != sent.length;
         for (int i = 0; !rebuild && i < sent.length; i++) {
             var old = rig.parts()[i];
@@ -214,8 +216,39 @@ final class DisplayInstance implements ModelApi.Instance {
         if (rebuild && !suspended) spawnParts();
     }
 
+    @Override public boolean finish(String animation, int maxTicks) {
+        if (closed || suspended || outroEnd > 0 || animation == null || maxTicks < 1 || maxTicks > 6000)
+            return false;
+        var clip = rig.clips().get(animation);
+        if (clip == null) return false;
+        if (host != null) {
+            Location at = host.getLocation();
+            if (at.getWorld() != root.getWorld() || !at.isChunkLoaded()) return false;
+            at.setPitch(0);
+            if (!root.equals(at)) {
+                for (ItemDisplay part : parts) {
+                    if (!part.teleport(at)) { close(); return false; }
+                }
+                root = at;
+            }
+        }
+        maskHost(false);
+        plugin.detach(this);
+        hostId = null;
+        host = null;
+        removeTarget();
+        click = null;
+        pose = new Pose(rig);
+        pose.play(0, animation, ModelApi.Mode.HOLD, age + 1);
+        pose.sample(age + 1);
+        // Include the last sampled frame and keep the instance alive until the following tick.
+        outroEnd = age + Math.min(maxTicks, clip.delay() + clip.ticks() + 1);
+        return true;
+    }
+
     void tick() {
         if (closed || suspended) return;
+        if (outroEnd > 0 && age >= outroEnd) { close(); return; }
         if (hostId == null && !root.isChunkLoaded()) { suspend(); return; }
         // Respect external removal without destroying the model or respawning every tick.
         if (target != null && !target.isValid()) configure(null);
@@ -244,18 +277,18 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {
-        return !closed && pose.play(layer, animation, mode, age + 1);
+        return !closed && outroEnd == 0 && pose.play(layer, animation, mode, age + 1);
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode, int fadeTicks, String rootBone) {
-        return !closed && pose.play(layer, animation, mode, fadeTicks > 0 ? age : age + 1, fadeTicks, rootBone);
+        return !closed && outroEnd == 0 && pose.play(layer, animation, mode, fadeTicks > 0 ? age : age + 1, fadeTicks, rootBone);
     }
 
     @Override public void stop(int layer, int fadeTicks) {
-        if (!closed) pose.stop(layer, age, fadeTicks);
+        if (!closed && outroEnd == 0) pose.stop(layer, age, fadeTicks);
     }
 
-    @Override public void stop(int layer) { if (!closed) pose.stop(layer); }
+    @Override public void stop(int layer) { if (!closed && outroEnd == 0) pose.stop(layer); }
 
     @Override public Matrix4f locator(String name) {
         Matrix4f local = closed || suspended ? null : pose.locator(name);

@@ -72,9 +72,21 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
 
     private void clear() { List.copyOf(live.values()).forEach(DisplayInstance::close); }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void death(org.bukkit.event.entity.EntityDeathEvent event) {
+        var model = byHost.get(event.getEntity().getUniqueId());
+        if (model == null) return;
+        String clip = getConfig().getString("death-animation", "death");
+        if (clip.isBlank() || !model.finish(clip, 200)) model.close();
+    }
+
+    void detach(DisplayInstance model) {
+        if (model.hostId() != null) byHost.remove(model.hostId(), model);
+    }
+
     void forget(DisplayInstance model) {
         if (!live.remove(model.id(), model)) return;
-        if (model.hostId() != null) byHost.remove(model.hostId(), model);
+        detach(model);
         waiting.remove(model);
         release(model.reserved());
     }
@@ -261,6 +273,9 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                     Float.parseFloat(args[2]), Float.parseFloat(args[3]), args[4]));
                 else if (args.length != 2) return false;
                 sender.sendMessage(model.interactionStatus());
+            } else if (args.length == 4 && args[0].equals("finish")) {
+                sender.sendMessage(instance(args[1]).finish(args[2], Integer.parseInt(args[3]))
+                    ? "Finishing " + args[2] : "Invalid outro or instance unavailable");
             } else if (args.length == 2 && args[0].equals("remove")) {
                 instance(args[1]).close();
                 sender.sendMessage("Instance removed");
