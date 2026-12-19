@@ -6,6 +6,7 @@ use studio_model::Model;
 pub fn prepare(root: &Path, file: &Path) -> Result<String, String> {
     let raw = fs::read_to_string(file).map_err(|e| e.to_string())?;
     let mut doc: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    crate::quarters::fold(&mut doc);
     let Some(textures) = doc.get_mut("textures").and_then(Value::as_array_mut) else {
         return Ok(raw);
     };
