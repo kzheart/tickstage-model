@@ -1,3 +1,4 @@
+mod textures;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, env, fs, path::Path};
 use studio_actor_pack::{
@@ -30,7 +31,7 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
         }
     }
     drop(model);
-    let c = compile::compile(
+    let mut c = compile::compile(
         src,
         &CompileOptions {
             id: id.into(),
@@ -44,7 +45,7 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
         },
     );
     for d in &c.diagnostics {
-        if d.severity != "info" {
+        if d.severity != "info" && d.code != "sequence_texture_first_frame" {
             eprintln!("{id}: {d}")
         }
     }
@@ -136,6 +137,7 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
             json!({"bone":index(b),"local":transform(local),"item":p.item,"bright":p.fullbright()})
         })
         .collect();
+    textures::animate(id, m, &mut c.files)?;
     assets.extend(c.files);
     Ok(json!({"bones":bones,"parts":parts,"sockets":sockets,"clips":clips}))
 }
@@ -157,7 +159,8 @@ fn build(input: &Path, out: &Path) -> Result<(), String> {
     let mut files = BTreeMap::from([("pack.mcmeta".into(), pack::mcmeta("Tickstage Model"))]);
     let mut rigs = BTreeMap::new();
     let mut paths = vec![];
-    collect(input, &mut paths)?;
+    let root = input.canonicalize().map_err(|e| e.to_string())?;
+    collect(&root, &mut paths)?;
     paths.sort();
     for path in paths {
         let id = path
@@ -174,7 +177,7 @@ fn build(input: &Path, out: &Path) -> Result<(), String> {
         if rigs.contains_key(id) {
             return Err(format!("duplicate model id: {id}"));
         }
-        let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let src = textures::prepare(&root, &path).map_err(|e| format!("{id}: {e}"))?;
         rigs.insert(
             id.to_owned(),
             skeleton(&src, id, &mut files).map_err(|e| format!("{id}: {e}"))?,
