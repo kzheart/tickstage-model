@@ -192,7 +192,9 @@ fn build(input: &Path, out: &Path) -> Result<(), String> {
         if rigs.contains_key(id) {
             return Err(format!("duplicate model id: {id}"));
         }
-        let src = textures::prepare(&root, &path).map_err(|e| format!("{id}: {e}"))?;
+        let mut doc = textures::prepare(&root, &path).map_err(|e| format!("{id}: {e}"))?;
+        quarters::fold(&mut doc);
+        let src = doc.to_string();
         rigs.insert(
             id.to_owned(),
             skeleton(&src, id, &mut files).map_err(|e| format!("{id}: {e}"))?,

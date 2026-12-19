@@ -3,12 +3,11 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path};
 use studio_model::Model;
 
-pub fn prepare(root: &Path, file: &Path) -> Result<String, String> {
+pub fn prepare(root: &Path, file: &Path) -> Result<Value, String> {
     let raw = fs::read_to_string(file).map_err(|e| e.to_string())?;
     let mut doc: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-    crate::quarters::fold(&mut doc);
     let Some(textures) = doc.get_mut("textures").and_then(Value::as_array_mut) else {
-        return Ok(raw);
+        return Ok(doc);
     };
     if textures.len() > 64 {
         return Err("too many textures".into());
@@ -56,7 +55,7 @@ pub fn prepare(root: &Path, file: &Path) -> Result<String, String> {
         // Stable, unique filenames even when two authoring folders contain skin.png.
         tex["name"] = json!(format!("slot_{slot}.png"));
     }
-    Ok(doc.to_string())
+    Ok(doc)
 }
 
 pub fn animate(
@@ -112,7 +111,7 @@ mod tests {
         fs::write(&path, doc.to_string()).unwrap();
         let mut files = BTreeMap::new();
         let src = prepare(&root.canonicalize().unwrap(), &path).unwrap();
-        crate::skeleton(&src, "guard", &mut files).unwrap();
+        crate::skeleton(&src.to_string(), "guard", &mut files).unwrap();
         let key = "assets/tickstage_model/textures/item/guard/slot_0.png";
         assert_eq!(files[key], png);
         let meta: Value = serde_json::from_slice(&files[&format!("{key}.mcmeta")]).unwrap();
@@ -129,7 +128,7 @@ mod tests {
         fs::write(&path, doc.to_string()).unwrap();
         let src = prepare(&root.canonicalize().unwrap(), &path).unwrap();
         let mut files = BTreeMap::new();
-        crate::skeleton(&src, "guard", &mut files).unwrap();
+        crate::skeleton(&src.to_string(), "guard", &mut files).unwrap();
         assert!(files.contains_key("assets/tickstage_model/textures/item/guard/slot_2.png.mcmeta"));
         doc["textures"][0]["relative_path"] = json!("../../private.png");
         fs::write(&path, doc.to_string()).unwrap();

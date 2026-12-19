@@ -1,4 +1,4 @@
-//! Fold whole Z quarter turns into explicit cube faces, retaining the small
+//! Fold single-axis quarter turns into explicit cube faces, retaining the small
 //! residual rotation supported by vanilla items. No changes to the blueprint.
 use serde_json::{json, Value};
 use studio_model::model::FACE_NAMES;
@@ -15,54 +15,89 @@ pub fn fold(doc: &mut Value) {
             if let Some((a, b, r, f)) = rotated(cube) {
                 cube["from"] = json!(a);
                 cube["to"] = json!(b);
-                cube["rotation"] = json!([0, 0, r]);
+                cube["rotation"] = json!(r);
                 cube["faces"] = f;
             }
         }
     }
 }
 
-fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], f64, Value)> {
-    let [rx, ry, z]: [f64; 3] = serde_json::from_value(c["rotation"].clone()).ok()?;
-    if rx != 0. || ry != 0. || z.abs() <= 45. || z.abs() > 360. || z % 22.5 != 0. {
+fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
+    let mut rotation: [f64; 3] = serde_json::from_value(c["rotation"].clone()).ok()?;
+    let axis = rotation.iter().position(|&r| r != 0.)?;
+    let angle = rotation[axis];
+    let u = (axis + 1) % 3;
+    let v = (axis + 2) % 3;
+    if rotation[u] != 0.
+        || rotation[v] != 0.
+        || angle.abs() <= 45.
+        || angle.abs() > 360.
+        || angle % 22.5 != 0.
+    {
         return None;
     }
     let mut a: [f64; 3] = serde_json::from_value(c["from"].clone()).ok()?;
     let mut b: [f64; 3] = serde_json::from_value(c["to"].clone()).ok()?;
-    let [x, y, _]: [f64; 3] = serde_json::from_value(c["origin"].clone()).ok()?;
-    if (0..3).any(|k| a[k] > b[k]) {
-        return None;
+    let origin: [f64; 3] = serde_json::from_value(c["origin"].clone()).ok()?;
+    let (x, y) = (origin[u], origin[v]);
+    for k in 0..3 {
+        if a[k] > b[k] {
+            std::mem::swap(&mut a[k], &mut b[k]);
+        }
     }
-    let turns = (z / 90.).round() as i32;
+    // Destination face and clockwise UV correction, in FACE_NAMES order.
+    let mapping = match axis {
+        0 => [
+            ("up", 180),
+            ("east", 270),
+            ("down", 0),
+            ("west", 90),
+            ("south", 0),
+            ("north", 180),
+        ],
+        1 => [
+            ("west", 0),
+            ("north", 0),
+            ("east", 0),
+            ("south", 0),
+            ("up", 270),
+            ("down", 90),
+        ],
+        _ => [
+            ("north", 90),
+            ("up", 270),
+            ("south", 270),
+            ("down", 270),
+            ("west", 270),
+            ("east", 270),
+        ],
+    };
+    let turns = (angle / 90.).round() as i32;
+    rotation[axis] -= 90. * turns as f64;
     let mut faces = c.get("faces")?.as_object()?.clone();
     for _ in 0..turns.rem_euclid(4) {
-        (a[0], a[1], b[0], b[1]) = (
-            x - (b[1] - y),
-            y + (a[0] - x),
-            x - (a[1] - y),
-            y + (b[0] - x),
+        (a[u], a[v], b[u], b[v]) = (
+            x - (b[v] - y),
+            y + (a[u] - x),
+            x - (a[v] - y),
+            y + (b[u] - x),
         );
-        // A positive Z turn maps east to up. North's UV winding is reversed.
         let mut next = serde_json::Map::new();
-        for (old, new) in FACE_NAMES
-            .iter()
-            .zip(["north", "up", "south", "down", "west", "east"])
-        {
+        for (old, (new, correction)) in FACE_NAMES.iter().zip(mapping) {
             if let Some(mut face) = faces.remove(*old) {
                 if face.is_object() {
                     let r = face.get("rotation").map_or(Some(0), Value::as_i64)?;
                     if !(-360..=360).contains(&r) || r % 90 != 0 {
                         return None;
                     }
-                    face["rotation"] =
-                        json!((r + if new == "north" { 90 } else { -90 }).rem_euclid(360));
+                    face["rotation"] = json!((r + correction).rem_euclid(360));
                 }
                 next.insert(new.into(), face);
             }
         }
         faces = next;
     }
-    Some((a, b, z - 90. * turns as f64, Value::Object(faces)))
+    Some((a, b, rotation, Value::Object(faces)))
 }
 
 #[cfg(test)]
@@ -91,21 +126,28 @@ mod tests {
         for (i, face) in FACE_NAMES.iter().enumerate() {
             cube["faces"][face] = json!({"uv":[i,1,i+3,6],"rotation":(i%4)*90});
         }
-        for angle in [90., -90., 180., 270., -135., 67.5, 337.5] {
-            cube["rotation"] = json!([0, 0, angle]);
-            let mut doc = json!({"elements":[cube]});
-            let prior = positions(&doc);
-            assert_eq!(prior.len(), 24);
-            fold(&mut doc);
-            assert!(doc["elements"][0]["rotation"][2].as_f64().unwrap().abs() <= 45.);
-            let after = positions(&doc);
-            for v in prior {
-                assert!(
-                    after
-                        .iter()
-                        .any(|other| v.iter().zip(other).all(|(a, b)| (a - b).abs() <= 1)),
-                    "{angle} {v:?}"
-                );
+        for axis in 0..3 {
+            for from in [[1, 2, -1], [9, 2, 4]] {
+                cube["from"] = json!(from);
+                for angle in [90., -90., 180., 270., -135., 67.5, 337.5] {
+                    let mut angles = [0.; 3];
+                    angles[axis] = angle;
+                    cube["rotation"] = json!(angles);
+                    let mut doc = json!({"elements":[cube]});
+                    let prior = positions(&doc);
+                    assert_eq!(prior.len(), 24);
+                    fold(&mut doc);
+                    assert!(doc["elements"][0]["rotation"][axis].as_f64().unwrap().abs() <= 45.);
+                    let mut after = positions(&doc);
+                    assert_eq!(after.len(), prior.len());
+                    for v in prior {
+                        let index = after
+                            .iter()
+                            .position(|other| v.iter().zip(other).all(|(a, b)| (a - b).abs() <= 1))
+                            .unwrap_or_else(|| panic!("{axis} {from:?} {angle} {v:?}"));
+                        after.swap_remove(index);
+                    }
+                }
             }
         }
     }
