@@ -10,7 +10,9 @@ import org.joml.Matrix4f;
 final class DisplayInstance implements ModelApi.Instance {
     private final ModelPlugin plugin;
     private final UUID id = UUID.randomUUID();
-    private final LivingEntity host;
+    private final UUID hostId;
+    private LivingEntity host;
+    private boolean suspended;
     private Pose pose;
     private Catalog.Rig rig;
     final String model;
@@ -26,6 +28,7 @@ final class DisplayInstance implements ModelApi.Instance {
     DisplayInstance(ModelPlugin plugin, String model, Catalog.Rig rig, Location at, LivingEntity host) {
         this.plugin = plugin;
         this.host = host;
+        this.hostId = host == null ? null : host.getUniqueId();
         this.model = model;
         this.rig = rig;
         root = at.clone();
@@ -63,12 +66,45 @@ final class DisplayInstance implements ModelApi.Instance {
         }
     }
 
-    UUID hostId() { return host == null ? null : host.getUniqueId(); }
+    UUID hostId() { return hostId; }
+    int reserved() { return sent.length; }
+
+    boolean in(Chunk chunk) {
+        return root.getWorld() == chunk.getWorld() && (root.getBlockX() >> 4) == chunk.getX()
+            && (root.getBlockZ() >> 4) == chunk.getZ();
+    }
+
+    void suspend() {
+        if (closed || suspended) return;
+        suspended = true;
+        discardParts();
+        host = null;
+    }
+
+    boolean resume() {
+        if (closed || !suspended || !root.getWorld().isChunkLoaded(root.getBlockX() >> 4, root.getBlockZ() >> 4))
+            return false;
+        if (hostId != null) {
+            if (!(Bukkit.getEntity(hostId) instanceof LivingEntity entity) || !entity.isValid()
+                    || entity.isDead() || entity.getWorld() != root.getWorld()) {
+                close();
+                return false;
+            }
+            host = entity;
+            root = host.getLocation();
+            root.setPitch(0);
+            plugin.restore(host,id);
+        }
+        suspended = false;
+        spawnParts();
+        return true;
+    }
     int size() { return parts.size(); }
     @Override public UUID id() { return id; }
     @Override public boolean valid() { return !closed; }
 
     void visible(Player p, boolean ready) {
+        if (suspended && ready) return;
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             for (var d : parts) p.showEntity(plugin, d);
@@ -107,6 +143,7 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     void tick() {
+        if (closed || suspended) return;
         if (host != null && (!host.isValid() || host.isDead() || host.getWorld() != root.getWorld())) {
             close();
             return;
@@ -138,7 +175,7 @@ final class DisplayInstance implements ModelApi.Instance {
     @Override public void stop(int layer) { if (!closed) pose.stop(layer); }
 
     @Override public Matrix4f locator(String name) {
-        Matrix4f local = closed ? null : pose.locator(name);
+        Matrix4f local = closed || suspended ? null : pose.locator(name);
         if (local == null) return null;
         return new Matrix4f().translation((float)root.getX(), (float)root.getY(), (float)root.getZ())
             .rotateY((float)-Math.toRadians(root.getYaw())).mul(local);
@@ -148,6 +185,10 @@ final class DisplayInstance implements ModelApi.Instance {
         if (closed) return;
         closed = true;
         plugin.forget(this);
+        discardParts();
+    }
+
+    private void discardParts() {
         maskHost(false);
         for (var viewer : List.copyOf(viewers)) {
             var player = Bukkit.getPlayer(viewer);

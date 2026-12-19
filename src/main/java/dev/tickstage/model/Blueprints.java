@@ -18,11 +18,13 @@ final class Blueprints {
         if (running != null) running.destroyForcibly();
     }
 
-    Catalog load() throws IOException {
+    record Result(Catalog catalog, Path zip) {}
+
+    Result load() throws IOException {
         Path input = Files.createDirectories(root.resolve("blueprints"));
         try (var paths = Files.walk(input)) {
             if (paths.noneMatch(p -> p.getFileName().toString().endsWith(".bbmodel")))
-                return Catalog.load(root.resolve("compiled"));
+                return new Result(Catalog.load(root.resolve("compiled")),root.resolve("compiled/resources.zip"));
         }
         Path work = Files.createTempDirectory(root, ".build-");
         try {
@@ -32,7 +34,7 @@ final class Blueprints {
             Path packs = Files.createDirectories(root.resolve("packs"));
             Files.move(output.resolve("resources.zip"), packs.resolve(next.sha1() + ".zip"),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            return next;
+            return new Result(next, packs.resolve(next.sha1() + ".zip"));
         } finally {
             try (var files = Files.walk(work)) {
                 for (var file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);

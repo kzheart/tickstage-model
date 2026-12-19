@@ -1,0 +1,49 @@
+# Tickstage Model
+
+Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版。将含内嵌 PNG 的 Blockbench 方块模型转换为 Java 版物品模型资源包，用 ItemDisplay 播放骨骼动画。无需安装 Tickstage Mobs、Skill 或客户端模型 Mod。
+
+## 构建
+
+在本仓目录运行 `./package.sh`。需要 JDK 21、Maven、稳定版 Rust 以及 Git。Cargo 从锁定的 Tickstage 公开提交构建模型解析与物品打包库，无需在旁边检出主仓。`./verify.sh` 生成测试模型并将 Java 计算出的每个部件和右手挂点与 Rust 结果对照。
+
+- `target/TickstageModel-<平台>.jar` 携带编译器，适用于构建机同平台的 macOS 或 Linux。服务器数据目录需允许执行程序。不要把 macOS 产物直接放上 Linux。
+- `target/TickstageModel.jar` 只含 Java 运行时。可在其他机器运行 `compiler/target/release/tickstage-modelc blueprints compiled`，输出目录必须尚不存在。将整个 compiled 目录放进插件数据目录，保留空的 blueprints 目录。
+
+## 服主快速开始
+
+1. 只选择一个 JAR 放入 plugins。在 `plugins/TickstageModel/blueprints/` 下放入可信来源的模型，如 `guardian.bbmodel`。文件名用小写字母、数字和单下划线。可分子目录，文件名在所有目录中必须唯一。可选的 `blueprints/base.zip` 用于合包，路径冲突且内容不同时拒绝整批。
+2. 首次启动生成配置。要在本机试玩，将 `config.yml` 的 `http-port` 设为未占用端口并重启。默认监听回环地址。远端玩家需要能访问的下载地址，例如经反向代理提供 `https://assets.example.org/{sha1}.zip`，将这个模板填入 `pack-url`。也可以保持内置服务关闭，单独托管 packs 目录下的 ZIP。只公开资源包，勿公开插件数据目录。
+3. 执行 `/tmodel reload`，查看控制台和 compiler.log。编译、解析或哈希校验失败时继续使用原模型。无模型文件时尝试读取 compiled 目录。相同包和地址不重复推送，兼容的模型保留实例 ID 并重置动作。删除模型或部件数量、物品键、发光模式变化会关闭对应实例。
+4. 用 `/tmodel list` 检查模型名。玩家执行 `/tmodel spawn guardian` 后走开观察。默认不向未加载资源包的玩家显示部件。仅在有外部机制保证客户端已加载时设置 `assume-pack-loaded: true`。
+
+## 命令与服务
+
+管理权限为 `tickstage.model.admin`，默认 OP。下表省略命令前缀 `/tmodel`。
+
+| 命令 | 行为 |
+| --- | --- |
+| list / reload | 查看模型、实例和部件数，或异步重载 |
+| spawn <模型> [世界 x y z] | 在已加载区块创建临时摆件 |
+| attach <模型> <生物 UUID> | 绑定非玩家生物，保留真实受击目标 |
+| play <实例 UUID> <动画名> [loop] | 第 1 层播放原始命名的片段，默认单次 |
+| stop <实例 UUID> | 停止第 1 层 |
+| locator <实例 UUID> <挂点> | 读取当前世界坐标 |
+| remove <实例 UUID> | 销毁模型，保留宿主 |
+
+在主线程用 Bukkit ServicesManager 获取 `dev.tickstage.model.ModelApi`。引用插件声明依赖 TickstageModel，编译时使用 provided，不要将 API 重复打包。实例支持 0–7 层、ONCE/LOOP/HOLD、挂点世界矩阵和幂等关闭。第 0 层默认尝试播放 idle。区块卸载时模型暂停播放并释放实体，保留实例 ID 和部件额度。重新加载时自动恢复。宿主死亡、模型不兼容或插件关闭后需重新创建。
+
+## 当前兼容范围
+
+- 每个模型最多 64 个部件，全服默认 1024 个部件，可调整 max-displays。模型按 20 Hz 采样变换通道，运行时叠加动画。动态材质、动画事件、实时环境表达式和跨片段淡化尚未完整支持。
+- Mesh 会拒绝编译，序列帧贴图仅保留首帧。使用模型作者提供的内嵌贴图。复杂模型应先检查 compiler.log 和实际客户端表现。
+- 绑定生物使用共享隐身状态保留碰撞和攻击。有人未加载资源包时所有绑定生物回退原版，独立摆件按玩家显示。暂不支持分部位判定、骑乘和虚拟发包。
+- 本地集成测试使用 mct.json 的独立 profile，需自行准备 Paper、客户端和已接受许可的测试服。运行目录、日志、原始蓝图和构建产物不进仓。
+
+## 验证记录
+
+在 Paper 1.21.11 build 132 与同版本 Fabric 测试客户端运行，客户端使用 MC Pilot 驱动，模型由服务端资源包提供。
+
+- 将 hero_guardian、prism_colossus、lumen_sprite 放入 blueprints 及子目录，验证插件自带编译器、内置 HTTP 服务与客户端资源包加载。拒收资源包时绑定的尸壳恢复原版外观。
+- 客户端远离直至服务器确认原区块已卸载，独立摆件和绑定生物的显示实体数由 20 降至 0，返回时恢复为 20。两个实例 ID 不变，恢复后施法与客户端攻击正常，尸壳生命值从 20 降至 19.06。清除后 displays 和 reserved 均为 0。
+- 无效 bbmodel 编译失败时旧实例继续存在。损坏预编译资源包会被 SHA-1 校验拒绝。相同包的兼容重载保留实例 ID。
+- 以上验收限单客户端与本机 macOS ARM64，未覆盖多玩家混用、大规模压力或其他操作系统。

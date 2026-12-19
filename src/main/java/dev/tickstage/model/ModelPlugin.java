@@ -2,7 +2,7 @@ package dev.tickstage.model;
 
 import java.io.IOException;
 import org.bukkit.event.*;
-import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffectType;
 import java.util.*;
@@ -17,14 +17,24 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     private final PackViewers viewers = new PackViewers(this);
     private Catalog catalog;
     private Blueprints blueprints;
+    private PackServer http;
     private boolean loading;
-    private int count;
+    private int reserved;
     NamespacedKey ownerKey;
 
     @Override public void onEnable() {
         ownerKey = new NamespacedKey(this, "instance");
         blueprints = new Blueprints(getDataFolder().toPath().toAbsolutePath());
         saveDefaultConfig();
+        int port = getConfig().getInt("http-port");
+        if (port != 0) {
+            try { http = new PackServer(getConfig().getString("http-bind","127.0.0.1"), port); }
+            catch (IOException | IllegalArgumentException e) {
+                getLogger().severe("Cannot start pack server: " + e);
+                Bukkit.getPluginManager().disablePlugin(this);
+                return;
+            }
+        }
         getServer().getPluginManager().registerEvents(viewers, this);
         getServer().getPluginManager().registerEvents(this, this);
         for (World world : Bukkit.getWorlds()) for (var entity : world.getLivingEntities()) restore(entity, null);
@@ -45,6 +55,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
 
     @Override public void onDisable() {
         blueprints.stop();
+        if (http != null) http.close();
         clear();
         viewers.clear();
         catalog = null;
@@ -53,7 +64,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     private void clear() { List.copyOf(live.values()).forEach(DisplayInstance::close); }
 
     void forget(DisplayInstance model) {
-        if (live.remove(model.id(), model)) count -= model.size();
+        if (live.remove(model.id(), model)) reserved -= model.reserved();
     }
 
     void restore(LivingEntity host, UUID owner) {
@@ -66,8 +77,19 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         pdc.remove(ownerKey);
     }
 
+    @EventHandler public void unloading(EntitiesUnloadEvent e) {
+        for (var instance : List.copyOf(live.values())) if (instance.in(e.getChunk())) instance.suspend();
+    }
+
     @EventHandler public void loaded(EntitiesLoadEvent e) {
         for (Entity entity : e.getEntities()) if (entity instanceof LivingEntity host) restore(host, null);
+        if (live.isEmpty()) return;
+        for (var instance : live.values()) {
+            if (instance.size() != 0 || !instance.in(e.getChunk())) continue;
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (instance.resume()) viewers.show(instance);
+            });
+        }
     }
 
     void refreshViewers() {
@@ -84,7 +106,8 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
 
         getServer().getScheduler().runTaskAsynchronously(this, () -> {
             try {
-                Catalog next = blueprints.load();
+                var result = blueprints.load();
+                Catalog next = result.catalog();
                 getServer().getScheduler().runTask(this, () -> {
                     loading = false;
                     reloadConfig();
@@ -93,6 +116,10 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                     catch (IllegalArgumentException bad) {
                         sender.sendMessage("TickstageModel invalid pack-url: " + bad.getMessage());
                         return;
+                    }
+                    if (http != null) {
+                        http.publish(next.sha1(), result.zip());
+                        if (url.isBlank()) url = "http://127.0.0.1:" + http.port() + "/" + next.sha1() + ".zip";
                     }
                     viewers.reset(next.sha1(), url, getConfig().getBoolean("assume-pack-loaded"));
                     catalog = next;
@@ -129,10 +156,10 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         at.checkFinite();
         if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4))
             throw new IllegalArgumentException("Chunk not loaded");
-        if (count + rig.parts().length > getConfig().getInt("max-displays", 1024)) throw new IllegalStateException("Display budget exceeded");
+        if (reserved + rig.parts().length > getConfig().getInt("max-displays", 1024)) throw new IllegalStateException("Display budget exceeded");
         var instance = new DisplayInstance(this, model, rig, at, host);
         live.put(instance.id(), instance);
-        count += instance.size();
+        reserved += instance.reserved();
         try { viewers.show(instance); }
         catch (RuntimeException e) { instance.close(); throw e; }
         return instance;
@@ -147,7 +174,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         try {
             if (args.length == 1 && args[0].equals("list")) {
-                sender.sendMessage("Models=" + models() + " instances=" + live.keySet() + " displays=" + count);
+                sender.sendMessage("Models=" + models() + " instances=" + live.keySet() + " displays=" + live.values().stream().mapToInt(DisplayInstance::size).sum() + " reserved=" + reserved);
             } else if (args.length == 1 && args[0].equals("reload")) {
                 load(sender);
             } else if (args.length == 2 && args[0].equals("spawn") && sender instanceof Player p) {
