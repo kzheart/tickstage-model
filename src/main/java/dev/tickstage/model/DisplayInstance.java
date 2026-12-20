@@ -227,7 +227,12 @@ final class DisplayInstance implements ModelApi.Instance {
         nextDistanceCheck = 0;
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
+            if (virtual != null && virtual.canWatch(p, host, root)) {
+                virtual.sendFrame(viewer, p, root, sent);
+                if (!virtual.shown(viewer)) return;
+            }
             if (host != null && plugin.mask != null && !plugin.mask.set(p, host, true)) {
+                if (virtual != null) virtual.hide(p);
                 viewers.remove(viewer);
                 return;
             }
@@ -372,7 +377,7 @@ final class DisplayInstance implements ModelApi.Instance {
             }
         }
         if (move) root = next;
-        if (virtual != null) virtual.flush(viewers, host, root, sent);
+        if (virtual != null) virtual.flush(viewers, host, root, sent, plugin.mask);
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {

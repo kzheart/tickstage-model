@@ -80,4 +80,26 @@ class VirtualRigTest {
         assertTrue(rig.shown(b));
         assertFalse(rig.shown(a));
     }
+
+    @Test void immediateJoinSnapshotExpiresOnMotionBeforeNextFlush() {
+        show(a);
+        rig.move(null);
+        show(b);
+        assertNotSame(wire.sent.getFirst(), wire.sent.getLast());
+        assertEquals(4, wire.transforms);
+    }
+
+    @Test void failedDeltaIsReportedToTheOwnerAndOtherClientsStillReceiveIt() {
+        show(a);
+        show(b);
+        rig.endFrame();
+        rig.change(0, poses[0], 1);
+        wire.reject = true;
+        assertFalse(rig.sendFrame(a, null, null, poses));
+        rig.remove(a, null);
+        wire.reject = false;
+        assertTrue(rig.sendFrame(b, null, null, poses));
+        assertEquals(List.of("pose1:1"), wire.sent.getLast());
+        assertEquals(1, rig.audience());
+    }
 }
