@@ -160,15 +160,16 @@ final class VirtualRig {
         viewer.step = step;
         if (!due) return true;
         long mask = viewer.pending;
-        int ticks = viewer.fresh || elapsed > step ? 1 : step;
+        boolean teleport = viewer.moved && wire.requiresTeleport(viewer.origin, at);
+        int ticks = viewer.fresh || elapsed > step || teleport ? 1 : Math.clamp(elapsed, 1, step);
         viewer.fresh = false;
-        boolean smooth = viewer.moved && viewer.smoothing != step;
-        var key = new Batch(mask, ticks, viewer.moved ? viewer.origin : null, smooth ? step : 0);
+        boolean smooth = viewer.moved && viewer.smoothing != ticks;
+        var key = new Batch(mask, ticks, viewer.moved ? viewer.origin : null, smooth ? ticks : 0);
         Object packet = batches.get(key);
         if (packet == null) {
             var packets = new ArrayList<Object>(Long.bitCount(mask) + (viewer.moved ? ids.length : 0));
             if (viewer.moved) for (int part : ids) {
-                if (smooth) packets.add(wire.smoothing(part, step));
+                if (smooth) packets.add(wire.smoothing(part, ticks));
                 packets.add(wire.move(part, viewer.origin, at));
             }
             for (long m = mask; m != 0; m &= m - 1) {
@@ -181,7 +182,7 @@ final class VirtualRig {
         if (!send(player, packet)) return false;
         deltas++;
         transforms += Long.bitCount(mask);
-        if (smooth) viewer.smoothing = step;
+        if (smooth) viewer.smoothing = ticks;
         if (viewer.moved) viewer.origin = origin(at);
         viewer.moved = false;
         viewer.pending = 0;

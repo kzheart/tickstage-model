@@ -38,7 +38,7 @@ final class Displays12111 implements DisplayProtocol {
         add = Class.forName(GAME + "AddEntityPacket").getConstructor(int.class, UUID.class, double.class,
             double.class, double.class, float.class, float.class, type, int.class, vec, double.class);
         data = Class.forName(GAME + "SetEntityDataPacket").getConstructor(int.class, List.class);
-        teleport = Class.forName(GAME + "TeleportEntityPacket").getConstructor(int.class, pos, Set.class, boolean.class);
+        teleport = Class.forName(GAME + "EntityPositionSyncPacket").getConstructor(int.class, pos, boolean.class);
         rotate = Class.forName(GAME + "MoveEntityPacket$Rot").getConstructor(int.class, byte.class, byte.class, boolean.class);
         relative = Class.forName(GAME + "MoveEntityPacket$PosRot").getConstructor(int.class,
             short.class, short.class, short.class, byte.class, byte.class, boolean.class);
@@ -116,6 +116,11 @@ final class Displays12111 implements DisplayProtocol {
 
     static boolean fits(long d) { return d >= Short.MIN_VALUE && d <= Short.MAX_VALUE; }
 
+    @Override public boolean requiresTeleport(Origin previous, Location at) {
+        return !fits(delta(previous.x(), at.getX())) || !fits(delta(previous.y(), at.getY()))
+            || !fits(delta(previous.z(), at.getZ()));
+    }
+
     @Override public Object move(int id, Origin previous, Location at) {
         try {
             long x = delta(previous.x(), at.getX()), y = delta(previous.y(), at.getY()), z = delta(previous.z(), at.getZ());
@@ -124,7 +129,8 @@ final class Displays12111 implements DisplayProtocol {
             if (fits(x) && fits(y) && fits(z))
                 return relative.newInstance(id, (short)x, (short)y, (short)z, yaw, (byte)0, false);
             Object v = vector.newInstance(at.getX(), at.getY(), at.getZ());
-            return teleport.newInstance(id, position.newInstance(v, zero, at.getYaw(), 0f), Set.of(), false);
+            // Position sync resets the client delta base for the next relative move.
+            return teleport.newInstance(id, position.newInstance(v, zero, at.getYaw(), 0f), false);
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 

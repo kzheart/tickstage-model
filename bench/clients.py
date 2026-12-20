@@ -120,7 +120,7 @@ class Client:
                 self.ids.discard(eid)
         elif n == 0x6F:
             self.times.append(time.monotonic() - struct.unpack_from(">q", p, i)[0] / 20)
-        elif n in (0x33, 0x34, 0x35, 0x36, 0x7B):
+        elif n in (0x23, 0x33, 0x34, 0x36, 0x7B):
             if read(p, i)[0] in self.ids:
                 self.motion_packets += 1
         elif n == 0x61 and len(p) > 12:  # Ignore duration-only metadata.

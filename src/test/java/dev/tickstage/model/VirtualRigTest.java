@@ -25,6 +25,9 @@ class VirtualRigTest {
         }
         public boolean writable(Player p) { return writable; }
         public Object smoothing(int id, int ticks) { return "smooth" + ticks; }
+        public boolean requiresTeleport(Origin previous, Location at) {
+            return Math.abs(previous.x() - at.getX()) >= 8;
+        }
         final List<Origin> origins = new ArrayList<>();
         public Object move(int id, Origin previous, Location at) {
             origins.add(previous);
@@ -239,5 +242,24 @@ class VirtualRigTest {
         show(b);
         assertEquals(List.of(0d, 0d, 2d, 2d, 0d, 0d),
             wire.origins.stream().map(DisplayProtocol.Origin::x).toList());
+    }
+
+    @Test void teleportAndRecoveryKeepRootAndPoseOnTheSameClock() {
+        show(a);
+        rig.endFrame();
+        for (int t = 1; t <= 22; t++) {
+            at.setX(t * .1 + (t >= 9 ? 12 : 0));
+            rig.move();
+            rig.change(0);
+            wire.writable = t < 14 || t >= 19;
+            rig.sendFrame(a, null, at, poses, 55 * 55);
+            if (t == 5 || t == 9 || t == 13 || t == 19) {
+                int ticks = t == 9 || t == 19 ? 1 : 4;
+                var packets = (List<?>) wire.sent.getLast();
+                assertEquals("smooth" + ticks, packets.getFirst());
+                assertEquals("pose1:" + ticks, packets.getLast());
+            }
+            rig.endFrame();
+        }
     }
 }

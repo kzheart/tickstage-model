@@ -22,6 +22,7 @@ public interface DisplayProtocol {
     boolean writable(Player player);
     Object smoothing(int id, int ticks);
     record Origin(double x, double y, double z) {}
+    boolean requiresTeleport(Origin previous, Location at);
     Object move(int id, Origin previous, Location at);
     Object remove(int[] ids);
     Object bundle(List<Object> packets);
