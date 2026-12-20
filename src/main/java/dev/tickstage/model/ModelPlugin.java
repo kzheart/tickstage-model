@@ -301,12 +301,22 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGH)
     public void interact(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND || !(event.getRightClicked() instanceof Interaction entity)) return;
-        String owner = entity.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
-        if (owner == null) return;
-        DisplayInstance model;
-        try { model = live.get(UUID.fromString(owner)); }
-        catch (IllegalArgumentException ignored) { return; }
+        var model = owner(entity);
         if (model != null && model.use(entity, event.getPlayer())) event.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGHEST)
+    public void attack(io.papermc.paper.event.player.PrePlayerAttackEntityEvent event) {
+        if (!(event.getAttacked() instanceof Interaction entity)) return;
+        var model = owner(entity);
+        if (model != null) model.attack(event, entity);
+    }
+
+    private DisplayInstance owner(Interaction entity) {
+        String owner = entity.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
+        if (owner == null) return null;
+        try { return live.get(UUID.fromString(owner)); }
+        catch (IllegalArgumentException ignored) { return null; }
     }
 
     private DisplayInstance instance(String id) {

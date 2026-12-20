@@ -32,7 +32,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     String renderStatus() {
         return "model=" + model + " age=" + age + " interval=" + interval + " frames=" + renderedFrames
-            + " cues=" + cues + " attachments=" + attachments + " scale=" + pose.scale() + " tracking=" + pose.tracking() + " displays=" + size() + " suspended=" + suspended
+            + " melee=" + (melee != null && target != null) + " attacks=" + attacks + " cues=" + cues + " attachments=" + attachments + " scale=" + pose.scale() + " tracking=" + pose.tracking() + " displays=" + size() + " suspended=" + suspended
             + (virtual == null ? " backend=world" : " backend=virtual shown=" + virtual.audience() + virtual.stats());
     }
 
@@ -54,6 +54,9 @@ final class DisplayInstance implements ModelApi.Instance {
     private long outroEnd;
     private boolean deathOutro;
     private ClickBox click;
+    private MeleeBox melee;
+    private long attacks;
+    private boolean forwarding;
     private Interaction target;
     private long clicks;
 
@@ -65,7 +68,7 @@ final class DisplayInstance implements ModelApi.Instance {
         if (box == null) {
             removeTarget();
         } else if (!suspended) {
-            if (target == null || !target.isValid()) spawnTarget(box);
+            if (target == null || !target.isValid()) spawnTarget(box.width(), box.height());
             else {
                 target.setInteractionWidth(box.width());
                 target.setInteractionHeight(box.height());
@@ -74,13 +77,13 @@ final class DisplayInstance implements ModelApi.Instance {
         click = box;
     }
 
-    private void spawnTarget(ClickBox box) {
+    private void spawnTarget(float width, float height) {
         Interaction entity = root.getWorld().spawn(root, Interaction.class, e -> {
             e.setPersistent(false);
             e.setVisibleByDefault(false);
             e.setResponsive(true);
-            e.setInteractionWidth(box.width());
-            e.setInteractionHeight(box.height());
+            e.setInteractionWidth(width);
+            e.setInteractionHeight(height);
             e.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
         });
         if (!entity.isValid()) throw new IllegalStateException("Interaction spawn cancelled");
@@ -88,6 +91,36 @@ final class DisplayInstance implements ModelApi.Instance {
         for (var viewer : viewers) {
             Player player = Bukkit.getPlayer(viewer);
             if (player != null) player.showEntity(plugin, target);
+        }
+    }
+
+    private void updateMelee(Location at) {
+        if (melee == null || host == null || suspended) return;
+        var size = melee.scaled(pose.scale());
+        if (target == null) spawnTarget(size.width(), size.height());
+        else {
+            if (target.getInteractionWidth() != size.width()) target.setInteractionWidth(size.width());
+            if (target.getInteractionHeight() != size.height()) target.setInteractionHeight(size.height());
+            if (at.distanceSquared(root) > 1e-8 && !target.teleport(at)) {
+                removeTarget();
+                melee = null;
+            }
+        }
+    }
+
+    void attack(io.papermc.paper.event.player.PrePlayerAttackEntityEvent event, Interaction entity) {
+        Player player = event.getPlayer();
+        if (melee == null || entity != target) return;
+        event.setCancelled(true);
+        if (forwarding || !canUse(entity, player) || !(host instanceof Mob mob)
+                || (virtual != null && !virtual.shown(player.getUniqueId()))
+                || !MeleeBox.reachable(player, mob, entity)) return;
+        forwarding = true;
+        try {
+            attacks++;
+            player.attack(mob);
+        } finally {
+            forwarding = false;
         }
     }
 
@@ -122,6 +155,7 @@ final class DisplayInstance implements ModelApi.Instance {
         this.host = host;
         this.hostId = host == null ? null : host.getUniqueId();
         this.model = model;
+        if (host instanceof Mob) melee = MeleeBox.read(plugin.getConfig(), model);
         this.rig = rig;
         root = at.clone();
         root.setPitch(0);
@@ -177,7 +211,8 @@ final class DisplayInstance implements ModelApi.Instance {
                 parts.add(display);
                 if (!display.isValid()) throw new IllegalStateException("Display spawn cancelled");
             }
-            if (click != null) spawnTarget(click);
+            if (click != null) spawnTarget(click.width(), click.height());
+            updateMelee(root);
         } catch (RuntimeException e) {
             close();
             throw e;
@@ -360,6 +395,7 @@ final class DisplayInstance implements ModelApi.Instance {
         host = null;
         removeTarget();
         click = null;
+        melee = null;
         float finalScale = pose.scale();
         pose = new Pose(rig);
         pose.scale(finalScale);
@@ -376,7 +412,11 @@ final class DisplayInstance implements ModelApi.Instance {
         if (outroEnd > 0 && age >= outroEnd) { close(); return; }
         if (hostId == null && !root.isChunkLoaded()) { suspend(); return; }
         // Respect external removal without destroying the model or respawning every tick.
-        if (target != null && !target.isValid()) configure(null);
+        if (target != null && !target.isValid()) {
+            removeTarget();
+            click = null;
+            melee = null;
+        }
         if (host != null && (!host.isValid() || host.isDead() || host.getWorld() != root.getWorld())) {
             close();
             return;
@@ -410,6 +450,7 @@ final class DisplayInstance implements ModelApi.Instance {
                 sent[i].set(scratch);
             }
         }
+        updateMelee(next);
         if (move) root = next;
         pose.cues(age, this::emit);
         if (virtual != null) {

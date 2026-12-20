@@ -26,3 +26,7 @@ virtual-displays: true
 # 每玩家每刻虚拟部件更新目标。动画和移动分别计数，超过后改为每 2 或 4 刻更新。
 # 设为 0 关闭预算控制。distance-lod 关闭时不限制频率。
 viewer-update-budget: 256
+
+# 仅对新绑定的 Mob 生效。每只增加一个 Interaction，尺寸随宿主缩放，最大 8 格。
+# melee-boxes: {vesper: {width: 3.5, height: 4}}
+melee-boxes: {}
