@@ -44,7 +44,7 @@ class Client:
         self.bundle = None
         self.groups = {}
         self.times = []
-        self.teleports = 0
+        self.motion_packets = 0
         self.deadline = 0
         self.amount = self.updates = 0
         self.confirmed = False
@@ -120,9 +120,9 @@ class Client:
                 self.ids.discard(eid)
         elif n == 0x6F:
             self.times.append(time.monotonic() - struct.unpack_from(">q", p, i)[0] / 20)
-        elif n == 0x7B:
+        elif n in (0x33, 0x34, 0x35, 0x36, 0x7B):
             if read(p, i)[0] in self.ids:
-                self.teleports += 1
+                self.motion_packets += 1
         elif n == 0x61 and len(p) > 12:  # Ignore duration-only metadata.
             eid, _ = read(p, i)
             if eid in self.ids:
@@ -177,7 +177,7 @@ def worker(ids, args, begin, q):
                     raise ValueError((c.name, len(c.ids)))
                 c.groups.clear()
                 c.times.clear()
-                c.teleports = 0
+                c.motion_packets = 0
                 c.amount = c.updates = 0
         rate = args.mbps if reset else 0
         due = [s for s, c in clients.items() if c.deadline <= now()]
@@ -193,7 +193,7 @@ def worker(ids, args, begin, q):
                 len(c.ids),
                 c.amount,
                 c.updates,
-                c.teleports,
+                c.motion_packets,
                 c.times,
                 list(c.groups.values()),
             )
@@ -251,7 +251,7 @@ if __name__ == "__main__":
                     parts=sorted(set(r[2] for r in rows)),
                     mbps=round(sum(r[3] for r in rows) * 8 / a.seconds / 1e6, 3),
                     metadata=sum(r[4] for r in rows),
-                    teleports=sum(r[5] for r in rows),
+                    motion_packets=sum(r[5] for r in rows),
                     hz=round(
                         statistics.mean(len(v) for r in rows for v in r[-1])
                         / a.seconds,

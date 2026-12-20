@@ -12,4 +12,4 @@ hz 统计完整的 64 部件动画包组抵达率，间隔单位为毫秒。mbps
 
 在隔离服将 8 个摆件替换为同位置的 8 个无 AI、无重力、标有 ts_bench 的牛，通过 `tmodel attach stress64 <牛UUID>` 绑定。每个实例分别执行 `tmodel play <实例UUID> idle loop 1 6` 和 `tmodel play <实例UUID> idle loop 2 10 link8`。基础 idle、全身叠加和子树叠加共用同一段合成动画。预热期间完成淡入，测量期间保持循环。
 
-在测试时每 50 毫秒向控制台写入一次 `execute as @e[tag=ts_bench] at @s run tp @s ~ ~ ~ ~3 0`，持续覆盖预热和测量。该负载测量根旋转触发的传送包，不包含寻路。teleports 统计虚拟部件位置包。使用 `python3 clients.py 48 mixed --mbps 4 --seconds 15` 测限速，使用 `python3 clients.py 64 near --seconds 15` 测不限制读取的集中场景。每组检查连接数、每人 512 个部件、完整帧、世界时间漂移和 MSPT。不要将协议客户端当成渲染客户端。
+在测试时每 50 毫秒向控制台写入一次 `execute as @e[tag=ts_bench] at @s run tp @s ~ ~ ~ ~3 0`，持续覆盖预热和测量。该负载测量根旋转触发的传送包，不包含寻路。motion_packets 统计虚拟部件的转向、相对移动和绝对传送包。使用 `python3 clients.py 48 mixed --mbps 4 --seconds 15` 测限速，使用 `python3 clients.py 64 near --seconds 15` 测不限制读取的集中场景。每组检查连接数、每人 512 个部件、完整帧、世界时间漂移和 MSPT。不要将协议客户端当成渲染客户端。

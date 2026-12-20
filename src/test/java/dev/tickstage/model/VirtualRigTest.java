@@ -25,7 +25,11 @@ class VirtualRigTest {
         }
         public boolean writable(Player p) { return writable; }
         public Object smoothing(int id, int ticks) { return "smooth" + ticks; }
-        public Object move(int id, Location at) { return "move" + id; }
+        final List<Origin> origins = new ArrayList<>();
+        public Object move(int id, Origin previous, Location at) {
+            origins.add(previous);
+            return "move" + id;
+        }
         public Object remove(int[] ids) { return Arrays.toString(ids); }
         public Object bundle(List<Object> packets) { return List.copyOf(packets); }
         public void send(Player p, Object packet) {
@@ -34,12 +38,13 @@ class VirtualRigTest {
         }
     }
 
+    private final Location at = new Location(null, 0, 0, 0);
     private final UUID a = UUID.randomUUID(), b = UUID.randomUUID();
     private final Wire wire = new Wire();
     private final List<Runnable> retries = new ArrayList<>();
     private final VirtualRig rig = new VirtualRig(wire, 2, retries::add);
     private final Matrix4f[] poses = {new Matrix4f(), new Matrix4f()};
-    private void show(UUID viewer) { rig.sendFrame(viewer, null, null, poses); }
+    private void show(UUID viewer) { rig.sendFrame(viewer, null, at, poses); }
 
     @Test void shareSnapshotsAndDeltasButNeverSendDeltasBeforeSpawn() {
         rig.change(1);
@@ -99,10 +104,10 @@ class VirtualRigTest {
         rig.endFrame();
         rig.change(0);
         wire.reject = true;
-        assertFalse(rig.sendFrame(a, null, null, poses));
+        assertFalse(rig.sendFrame(a, null, at, poses));
         rig.remove(a, null);
         wire.reject = false;
-        assertTrue(rig.sendFrame(b, null, null, poses));
+        assertTrue(rig.sendFrame(b, null, at, poses));
         assertEquals(List.of("pose1:1"), wire.sent.getLast());
         assertEquals(1, rig.audience());
     }
@@ -112,10 +117,10 @@ class VirtualRigTest {
         rig.endFrame();
         rig.freezeAudience();
         rig.change(0);
-        assertTrue(rig.sendFrame(a, null, null, poses));
-        assertFalse(rig.sendFrame(b, null, null, poses));
+        assertTrue(rig.sendFrame(a, null, at, poses));
+        assertFalse(rig.sendFrame(b, null, at, poses));
         rig.remove(a, null);
-        assertFalse(rig.sendFrame(a, null, null, poses));
+        assertFalse(rig.sendFrame(a, null, at, poses));
         assertEquals(0, rig.audience());
         assertEquals("[1, 2]", wire.sent.getLast());
     }
@@ -140,7 +145,7 @@ class VirtualRigTest {
             if (t == 1 || t == 2) rig.change(1);
             else rig.change(0);
             show(a);
-            rig.sendFrame(b, null, null, poses, 55 * 55);
+            rig.sendFrame(b, null, at, poses, 55 * 55);
             rig.endFrame();
         }
         assertEquals(2 + 9 + 3, wire.sent.size());
@@ -152,17 +157,17 @@ class VirtualRigTest {
     @Test void lastBoneAndMotionSurviveSkippedFrames() {
         var big = new VirtualRig(wire, 64, retries::add);
         var bones = new Matrix4f[64];
-        big.sendFrame(a,null,null,bones);
+        big.sendFrame(a,null,at,bones);
         big.endFrame();
         big.change(1);
-        big.sendFrame(a,null,null,bones,3000);
+        big.sendFrame(a,null,at,bones,3000);
         big.endFrame();
         big.change(63);
         big.move();
-        big.sendFrame(a,null,null,bones,3000);
+        big.sendFrame(a,null,at,bones,3000);
         assertEquals(2, wire.sent.size());
         big.endFrame();
-        big.sendFrame(a,null,null,bones,0);
+        big.sendFrame(a,null,at,bones,0);
         var last = (List<?>)wire.sent.getLast();
         assertEquals(65, last.size());
         assertEquals("pose66:1", last.getLast());
@@ -215,5 +220,24 @@ class VirtualRigTest {
         wire.writable = true;
         show(a);
         assertEquals(List.of("pose2:1"), wire.sent.getLast());
+    }
+
+    @Test void equalCadenceAfterSkippingMotionStillUsesEachViewersLastSentOrigin() {
+        show(a);
+        show(b);
+        rig.endFrame();
+        at.setX(2);
+        rig.move();
+        show(a);
+        wire.writable = false;
+        show(b);
+        wire.writable = true;
+        rig.endFrame();
+        at.setX(3);
+        rig.move();
+        show(a);
+        show(b);
+        assertEquals(List.of(0d, 0d, 2d, 2d, 0d, 0d),
+            wire.origins.stream().map(DisplayProtocol.Origin::x).toList());
     }
 }

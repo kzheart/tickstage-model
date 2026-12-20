@@ -1,6 +1,7 @@
 package dev.tickstage.model;
 
 import dev.tickstage.model.wire.DisplayProtocol;
+import dev.tickstage.model.wire.DisplayProtocol.Origin;
 import java.util.*;
 import java.util.function.Consumer;
 import org.bukkit.*;
@@ -16,6 +17,7 @@ final class VirtualRig {
     private final ItemStack[] items;
     private final boolean[] bright;
     private static final class Viewer {
+        Origin origin;
         long pending;
         boolean moved;
         boolean fresh = true;
@@ -23,7 +25,7 @@ final class VirtualRig {
         int step = 1;
         long last;
     }
-    private record Batch(long mask, int ticks, boolean moved, int smoothing) {}
+    private record Batch(long mask, int ticks, Origin from, int smoothing) {}
     private final Map<UUID, Viewer> shown = new HashMap<>();
     private boolean moving;
     private long recentPose = -10, recentMove = -10, blocked;
@@ -32,6 +34,7 @@ final class VirtualRig {
     private final Object destroy;
     private final Consumer<Runnable> nextTick;
     private Object full;
+    private Origin current;
     private boolean warned;
     private boolean frozen;
     private int rescan;
@@ -62,9 +65,15 @@ final class VirtualRig {
     }
 
     void move() {
+        current = null;
         full = null;
         moving = true;
         recentMove = tick;
+    }
+
+    private Origin origin(Location at) {
+        if (current == null) current = new Origin(at.getX(), at.getY(), at.getZ());
+        return current;
     }
 
     private Object snapshot(Location at, Matrix4f[] poses) {
@@ -132,6 +141,7 @@ final class VirtualRig {
             if (!send(player, full)) return false;
             viewer = new Viewer();
             viewer.last = tick - 1;
+            viewer.origin = origin(at);
             shown.put(id, viewer);
             snapshots++;
             return true;
@@ -153,13 +163,13 @@ final class VirtualRig {
         int ticks = viewer.fresh || elapsed > step ? 1 : step;
         viewer.fresh = false;
         boolean smooth = viewer.moved && viewer.smoothing != step;
-        var key = new Batch(mask, ticks, viewer.moved, smooth ? step : 0);
+        var key = new Batch(mask, ticks, viewer.moved ? viewer.origin : null, smooth ? step : 0);
         Object packet = batches.get(key);
         if (packet == null) {
             var packets = new ArrayList<Object>(Long.bitCount(mask) + (viewer.moved ? ids.length : 0));
             if (viewer.moved) for (int part : ids) {
                 if (smooth) packets.add(wire.smoothing(part, step));
-                packets.add(wire.move(part, at));
+                packets.add(wire.move(part, viewer.origin, at));
             }
             for (long m = mask; m != 0; m &= m - 1) {
                 int i = Long.numberOfTrailingZeros(m);
@@ -172,6 +182,7 @@ final class VirtualRig {
         deltas++;
         transforms += Long.bitCount(mask);
         if (smooth) viewer.smoothing = step;
+        if (viewer.moved) viewer.origin = origin(at);
         viewer.moved = false;
         viewer.pending = 0;
         viewer.last = tick;

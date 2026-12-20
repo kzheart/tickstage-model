@@ -13,7 +13,7 @@ final class Displays12111 implements DisplayProtocol {
     private static final String GAME = "net.minecraft.network.protocol.game.Clientbound";
     private static final String ENTITY = "net.minecraft.world.entity.";
     private static final String SYNC = "net.minecraft.network.syncher.";
-    private final Constructor<?> add, data, teleport, position, vector, destroy, bundle, transform;
+    private final Constructor<?> add, data, teleport, rotate, relative, position, vector, destroy, bundle, transform;
     private final Method nextId, handle, send, copy, create;
     private final Field connection, network, channel;
     private final Object itemType, zero, item, brightness, delay, duration, movement;
@@ -39,6 +39,9 @@ final class Displays12111 implements DisplayProtocol {
             double.class, double.class, float.class, float.class, type, int.class, vec, double.class);
         data = Class.forName(GAME + "SetEntityDataPacket").getConstructor(int.class, List.class);
         teleport = Class.forName(GAME + "TeleportEntityPacket").getConstructor(int.class, pos, Set.class, boolean.class);
+        rotate = Class.forName(GAME + "MoveEntityPacket$Rot").getConstructor(int.class, byte.class, byte.class, boolean.class);
+        relative = Class.forName(GAME + "MoveEntityPacket$PosRot").getConstructor(int.class,
+            short.class, short.class, short.class, byte.class, byte.class, boolean.class);
         destroy = Class.forName(GAME + "RemoveEntitiesPacket").getConstructor(int[].class);
         bundle = Class.forName(GAME + "BundlePacket").getConstructor(Iterable.class);
         create = Class.forName(SYNC + "SynchedEntityData$DataValue").getMethod("create",
@@ -106,8 +109,20 @@ final class Displays12111 implements DisplayProtocol {
         catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 
-    @Override public Object move(int id, Location at) {
+    // Match VecDeltaCodec: round the endpoints independently, including at negative coordinates.
+    static long delta(double from, double to) {
+        return Math.round(to * 4096) - Math.round(from * 4096);
+    }
+
+    static boolean fits(long d) { return d >= Short.MIN_VALUE && d <= Short.MAX_VALUE; }
+
+    @Override public Object move(int id, Origin previous, Location at) {
         try {
+            long x = delta(previous.x(), at.getX()), y = delta(previous.y(), at.getY()), z = delta(previous.z(), at.getZ());
+            byte yaw = (byte) Math.floor(at.getYaw() * 256.0 / 360.0);
+            if ((x | y | z) == 0) return rotate.newInstance(id, yaw, (byte) 0, false);
+            if (fits(x) && fits(y) && fits(z))
+                return relative.newInstance(id, (short)x, (short)y, (short)z, yaw, (byte)0, false);
             Object v = vector.newInstance(at.getX(), at.getY(), at.getZ());
             return teleport.newInstance(id, position.newInstance(v, zero, at.getYaw(), 0f), Set.of(), false);
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }

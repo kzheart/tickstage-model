@@ -21,7 +21,8 @@ public interface DisplayProtocol {
     Object transform(int id, Matrix4f pose, int ticks, ItemStack initialItem, boolean bright);
     boolean writable(Player player);
     Object smoothing(int id, int ticks);
-    Object move(int id, Location at);
+    record Origin(double x, double y, double z) {}
+    Object move(int id, Origin previous, Location at);
     Object remove(int[] ids);
     Object bundle(List<Object> packets);
     void send(Player player, Object packet);
