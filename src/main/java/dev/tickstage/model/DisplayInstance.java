@@ -23,6 +23,29 @@ final class DisplayInstance implements ModelApi.Instance {
     private final Matrix4f scratch = new Matrix4f();
     private Location root;
     private long age;
+    private int interval = 1;
+    private long nextDistanceCheck;
+    private long renderedFrames;
+
+    String renderStatus() {
+        return "model=" + model + " age=" + age + " interval=" + interval + " frames=" + renderedFrames
+            + " displays=" + size() + " suspended=" + suspended;
+    }
+
+    private int renderInterval(Location at) {
+        if (!plugin.distanceLod || finishing()) return 1;
+        if (age < nextDistanceCheck) return interval;
+        nextDistanceCheck = age + 5;
+        double nearest = Double.POSITIVE_INFINITY;
+        for (UUID viewer : viewers) {
+            Player p = Bukkit.getPlayer(viewer);
+            if (p == null || p.getWorld() != at.getWorld()) continue;
+            double x = p.getX() - at.getX(), y = p.getY() - at.getY(), z = p.getZ() - at.getZ();
+            nearest = Math.min(nearest, x*x + y*y + z*z);
+            if (nearest < 32 * 32) break;
+        }
+        return RenderCadence.interval(nearest, interval);
+    }
     private boolean closed;
     private long outroEnd;
     private boolean deathOutro;
@@ -116,6 +139,8 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     private void spawnParts() {
+        interval = 1;
+        nextDistanceCheck = 0;
         if (host != null) root = samplePose();
         try {
             for (int i = 0; i < sent.length; i++) {
@@ -186,6 +211,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     void visible(Player p, boolean ready) {
         if (ready && (suspended || deathOutro)) return;
+        nextDistanceCheck = 0;
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             if (host != null && plugin.mask != null) plugin.mask.set(p, host, true);
@@ -299,6 +325,11 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         age++;
         Location next = samplePose();
+        int step = renderInterval(next);
+        boolean changed = step != interval;
+        interval = step;
+        boolean render = changed || age % interval == 0;
+        if (render) renderedFrames++;
         boolean move = next.distanceSquared(root) > 1e-8 || Math.abs(next.getYaw() - root.getYaw()) > .01;
         for (int i = 0; i < parts.size(); i++) {
             ItemDisplay d = parts.get(i);
@@ -306,6 +337,8 @@ final class DisplayInstance implements ModelApi.Instance {
                 close();
                 return;
             }
+            if (!render) continue;
+            if (changed) d.setInterpolationDuration(interval);
             pose.part(i, scratch);
             if (!sent[i].equals(scratch, 1e-5f)) {
                 d.setInterpolationDelay(0);

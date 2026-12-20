@@ -22,6 +22,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     private boolean capacityChanged;
     private final PackViewers viewers = new PackViewers(this);
     HostMask mask;
+    boolean distanceLod;
     private Catalog catalog;
     private Blueprints blueprints;
     private PackServer http;
@@ -207,6 +208,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                         if (url.isBlank()) url = "http://127.0.0.1:" + http.port() + "/" + next.sha1() + ".zip";
                     }
                     viewers.reset(next.sha1(), url, getConfig().getBoolean("assume-pack-loaded"));
+                    distanceLod = getConfig().getBoolean("distance-lod", true);
                     catalog = next;
                     for (var instance : List.copyOf(live.values())) {
                         if (samePack && instance.finishing() && next.models().containsKey(instance.model)) continue;
@@ -283,6 +285,8 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         try {
             if (args.length == 1 && args[0].equals("list")) {
                 sender.sendMessage("Models=" + models() + " instances=" + live.keySet() + " displays=" + live.values().stream().mapToInt(DisplayInstance::size).sum() + " reserved=" + reserved + " waiting=" + waiting.size());
+            } else if (args.length == 2 && args[0].equals("detail")) {
+                sender.sendMessage(instance(args[1]).renderStatus());
             } else if (args.length == 1 && args[0].equals("reload")) {
                 load(sender);
             } else if (args.length == 2 && args[0].equals("spawn") && sender instanceof Player p) {

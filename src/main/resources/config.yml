@@ -16,3 +16,6 @@ death-animations: {}
 
 # 安装 PacketEvents 后启用按玩家隐藏宿主，修改后重启。
 packet-mask: true
+
+# 只降低远处骨骼矩阵的下发频率，挂点仍每刻计算。
+distance-lod: true
