@@ -68,6 +68,11 @@ final class PackViewers implements Listener {
         plugin.refreshViewers();
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void respawn(PlayerRespawnEvent e) { plugin.resetClient(e.getPlayer()); }
+
+    @EventHandler public void world(PlayerChangedWorldEvent e) { plugin.resetClient(e.getPlayer()); }
+
     @EventHandler public void quit(PlayerQuitEvent e) {
         loaded.remove(e.getPlayer().getUniqueId());
         plugin.depart(e.getPlayer());

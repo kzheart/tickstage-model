@@ -190,6 +190,10 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         for (var instance : live.values()) viewers.show(instance);
     }
 
+    void resetClient(Player player) {
+        for (var instance : live.values()) instance.resetClient(player);
+    }
+
     void depart(Player player) {
         if (mask != null) mask.quit(player.getUniqueId());
         for (var instance : live.values()) instance.visible(player, false);

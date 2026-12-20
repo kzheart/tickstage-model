@@ -218,6 +218,10 @@ final class DisplayInstance implements ModelApi.Instance {
     @Override public UUID id() { return id; }
     @Override public boolean valid() { return !closed; }
 
+    void resetClient(Player p) {
+        if (virtual != null) virtual.hide(p);
+    }
+
     void visible(Player p, boolean ready) {
         if (ready && (suspended || deathOutro)) return;
         nextDistanceCheck = 0;
@@ -247,8 +251,9 @@ final class DisplayInstance implements ModelApi.Instance {
         for (UUID viewer : List.copyOf(viewers)) {
             Player player = Bukkit.getPlayer(viewer);
             if (player == null) viewers.remove(viewer);
-            else if (!dying.isTrackedBy(player)) visible(player, false);
+            else if (!dying.isTrackedBy(player) || (virtual != null && !virtual.shown(viewer))) visible(player, false);
         }
+        if (viewers.isEmpty()) return false;
         if (plugin.mask == null) dying.setVisibleByDefault(false);
         else {
             for (UUID id : viewers) {

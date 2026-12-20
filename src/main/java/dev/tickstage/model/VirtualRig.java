@@ -17,6 +17,8 @@ final class VirtualRig {
     private final Set<UUID> shown = new HashSet<>();
     private final List<Object> changes = new ArrayList<>();
     private final Object destroy;
+    private Object full, delta;
+    private boolean warned;
 
     VirtualRig(DisplayProtocol wire, int count) {
         this.wire = wire;
@@ -55,27 +57,58 @@ final class VirtualRig {
 
     int audience() { return shown.size(); }
 
+    boolean shown(UUID id) { return shown.contains(id); }
+
     void hide(Player player) {
-        if (shown.remove(player.getUniqueId()) && player.isOnline()) wire.send(player, destroy);
+        if (player.isOnline()) remove(player.getUniqueId(), player);
+        else shown.remove(player.getUniqueId());
+    }
+
+    void remove(UUID id, Player player) {
+        if (shown.remove(id)) send(player, destroy);
+    }
+
+    private boolean send(Player player, Object packet) {
+        try {
+            wire.send(player, packet);
+            return true;
+        } catch (RuntimeException e) {
+            if (!warned) java.util.logging.Logger.getLogger("TickstageModel").warning("Display delivery failed: " + e);
+            warned = true;
+            return false;
+        }
+    }
+
+    void sendFrame(UUID id, Player player, Location at, Matrix4f[] poses) {
+        if (!shown.contains(id)) {
+            if (full == null) full = snapshot(at, poses);
+            if (send(player, full)) shown.add(id);
+        } else if (!changes.isEmpty()) {
+            if (delta == null) delta = wire.bundle(changes);
+            if (!send(player, delta)) remove(id, player);
+        }
+    }
+
+    void endFrame() {
+        changes.clear();
+        full = delta = null;
     }
 
     void flush(Set<UUID> eligible, LivingEntity host, Location at, Matrix4f[] poses) {
-        Object full = null, delta = null;
         long chunk = Chunk.getChunkKey(at.getBlockX() >> 4, at.getBlockZ() >> 4);
         for (UUID id : eligible) {
             Player player = Bukkit.getPlayer(id);
             if (player == null) { shown.remove(id); continue; }
             if (at.getWorld() != player.getWorld() || !player.isChunkSent(chunk)
-                || (host != null ? !host.isTrackedBy(player) : player.getLocation().distanceSquared(at) > 64 * 64)) {
+                || (host != null ? !host.isTrackedBy(player) : !inRange(player, at))) {
                 hide(player);
-            } else if (shown.add(id)) {
-                if (full == null) full = snapshot(at, poses);
-                wire.send(player, full);
-            } else if (!changes.isEmpty()) {
-                if (delta == null) delta = wire.bundle(changes);
-                wire.send(player, delta);
-            }
+            } else sendFrame(id, player, at, poses);
         }
-        changes.clear();
+        endFrame();
+    }
+
+    private boolean inRange(Player player, Location at) {
+        double x = player.getX() - at.getX(), y = player.getY() - at.getY(), z = player.getZ() - at.getZ();
+        return x*x + y*y + z*z <= 64 * 64;
     }
 }
