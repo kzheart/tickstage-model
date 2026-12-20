@@ -188,11 +188,13 @@ final class DisplayInstance implements ModelApi.Instance {
         if (ready && (suspended || deathOutro)) return;
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
+            if (host != null && plugin.mask != null) plugin.mask.set(p, host, true);
             for (var d : parts) p.showEntity(plugin, d);
             if (target != null) p.showEntity(plugin, target);
         } else if (!ready && viewers.remove(viewer)) {
             for (var d : parts) p.hideEntity(plugin, d);
             if (target != null) p.hideEntity(plugin, target);
+            if (host != null && plugin.mask != null) plugin.mask.set(p, host, false);
         }
     }
 
@@ -207,9 +209,13 @@ final class DisplayInstance implements ModelApi.Instance {
             if (player == null) viewers.remove(viewer);
             else if (!dying.isTrackedBy(player)) visible(player, false);
         }
-        // PackViewers masks attached mobs only when everyone has the pack.
-        // Hide the dead entity from current and future trackers until vanilla removes it.
-        dying.setVisibleByDefault(false);
+        if (plugin.mask == null) dying.setVisibleByDefault(false);
+        else {
+            for (UUID id : viewers) {
+                Player player = Bukkit.getPlayer(id);
+                if (player != null) player.hideEntity(plugin, dying);
+            }
+        }
         return !viewers.isEmpty();
     }
 
@@ -265,6 +271,7 @@ final class DisplayInstance implements ModelApi.Instance {
                 root = at;
             }
         }
+        if (host != null && plugin.mask != null) plugin.mask.release(host, !deathOutro);
         maskHost(false);
         plugin.detach(this);
         hostId = null;
@@ -338,6 +345,7 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     private void discardParts() {
+        if (host != null && plugin.mask != null) plugin.mask.release(host, !deathOutro);
         maskHost(false);
         for (var viewer : List.copyOf(viewers)) {
             var player = Bukkit.getPlayer(viewer);

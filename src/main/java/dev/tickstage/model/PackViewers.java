@@ -57,9 +57,9 @@ final class PackViewers implements Listener {
     void show(DisplayInstance model) {
         boolean shared = !loaded.isEmpty() && loaded.size() == Bukkit.getOnlinePlayers().size();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            model.visible(p, model.hostId() == null ? loaded.contains(p.getUniqueId()) : shared);
+            model.visible(p, model.hostId() == null || plugin.mask != null ? loaded.contains(p.getUniqueId()) : shared);
         }
-        model.maskHost(shared);
+        if (plugin.mask == null) model.maskHost(shared);
     }
 
     @EventHandler public void join(PlayerJoinEvent e) {

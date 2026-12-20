@@ -13,3 +13,6 @@ http-bind: 127.0.0.1
 death-animation: death
 # 可按模型覆盖，例如 {vesper: death}。空字符串会关闭对应模型的自动退场。
 death-animations: {}
+
+# 安装 PacketEvents 后启用按玩家隐藏宿主，修改后重启。
+packet-mask: true

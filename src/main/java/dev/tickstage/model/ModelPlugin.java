@@ -21,6 +21,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     private final Set<DisplayInstance> waiting = new LinkedHashSet<>();
     private boolean capacityChanged;
     private final PackViewers viewers = new PackViewers(this);
+    HostMask mask;
     private Catalog catalog;
     private Blueprints blueprints;
     private PackServer http;
@@ -39,6 +40,14 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                 getLogger().severe("Cannot start pack server: " + e);
                 Bukkit.getPluginManager().disablePlugin(this);
                 return;
+            }
+        }
+        if (getConfig().getBoolean("packet-mask", true) && Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
+            try {
+                mask = new PacketMask();
+                getLogger().info("Using per-player host masking via PacketEvents");
+            } catch (RuntimeException | LinkageError e) {
+                getLogger().warning("Using shared Paper visibility: " + e);
             }
         }
         getServer().getPluginManager().registerEvents(viewers, this);
@@ -68,6 +77,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         if (http != null) http.close();
         clear();
         viewers.clear();
+        if (mask != null) { mask.close(); mask = null; }
         catalog = null;
     }
 

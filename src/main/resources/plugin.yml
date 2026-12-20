@@ -2,6 +2,7 @@ name: TickstageModel
 version: 0.1.0-SNAPSHOT
 main: dev.tickstage.model.ModelPlugin
 api-version: '1.21.11'
+softdepend: [packetevents]
 commands:
   tmodel:
     description: 管理 Tickstage Model
