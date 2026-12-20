@@ -1,5 +1,5 @@
-//! Fold single-axis quarter turns into explicit cube faces, retaining the small
-//! residual rotation supported by vanilla items. No changes to the blueprint.
+//! Bake exact quarter turns in ZYX Euler order. One vanilla residual angle
+//! can follow the baked turns if we rotate its axis with the later turns.
 use serde_json::{json, Value};
 use studio_model::model::FACE_NAMES;
 
@@ -7,35 +7,84 @@ pub fn fold(doc: &mut Value) {
     let global = doc["meta"]["box_uv"].as_bool().unwrap_or(false);
     if let Some(elems) = doc.get_mut("elements").and_then(Value::as_array_mut) {
         for cube in elems {
-            if cube["type"].as_str().unwrap_or("cube") != "cube"
-                || cube["box_uv"].as_bool().unwrap_or(global)
-            {
-                continue;
-            }
-            if let Some((a, b, r, f)) = rotated(cube) {
-                cube["from"] = json!(a);
-                cube["to"] = json!(b);
-                cube["rotation"] = json!(r);
-                cube["faces"] = f;
+            if let Some(next) = normalize(cube, global) {
+                *cube = next;
             }
         }
     }
 }
 
-fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
-    let mut rotation: [f64; 3] = serde_json::from_value(c["rotation"].clone()).ok()?;
-    let axis = rotation.iter().position(|&r| r != 0.)?;
-    let angle = rotation[axis];
-    let u = (axis + 1) % 3;
-    let v = (axis + 2) % 3;
-    if rotation[u] != 0.
-        || rotation[v] != 0.
-        || angle.abs() <= 45.
-        || angle.abs() > 360.
-        || angle % 22.5 != 0.
-    {
+fn normalize(cube: &Value, global: bool) -> Option<Value> {
+    if cube["type"].as_str().unwrap_or("cube") != "cube" {
         return None;
     }
+    let angles: [f64; 3] = serde_json::from_value(cube["rotation"].clone()).ok()?;
+    let mut turns = [0i32; 3];
+    let mut residual = [0.; 3];
+    let mut has_residual = false;
+    for (axis, angle) in angles.into_iter().enumerate() {
+        if angle.abs() > 360. || angle % 22.5 != 0. {
+            return None;
+        }
+        let n = if angle.abs() <= 45. {
+            0
+        } else {
+            (angle / 90.).round() as i32
+        };
+        turns[axis] = n;
+        for _ in 0..n.rem_euclid(4) {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            (residual[u], residual[v]) = (-residual[v], residual[u]);
+        }
+        let r = angle - n as f64 * 90.;
+        if r != 0. {
+            if has_residual {
+                return None;
+            }
+            has_residual = true;
+            residual[axis] = r;
+        }
+    }
+    if turns == [0; 3] {
+        return None;
+    }
+    let mut next = cube.clone();
+    if cube["box_uv"].as_bool().unwrap_or(global) {
+        // Use the same importer for offsets, mirrored faces and fractional dimensions.
+        if !cube["faces"].is_null() && !cube["faces"].is_object() {
+            return None;
+        }
+        next["box_uv"] = json!(true);
+        let parsed = studio_model::Model::from_bbmodel_value(&json!({"elements":[next]})).ok()?;
+        let studio_model::model::Shape::Cube(shape) = &parsed.elements.first()?.shape else {
+            return None;
+        };
+        for (name, face) in FACE_NAMES.iter().zip(&shape.faces) {
+            if let Some(face) = face {
+                let raw = &cube["faces"][*name];
+                if !raw.is_null() && !raw.is_object() {
+                    return None;
+                }
+                next["faces"][*name]["uv"] = json!(face.uv);
+            }
+        }
+        next["box_uv"] = json!(false);
+    }
+    for (axis, count) in turns.into_iter().enumerate() {
+        if count != 0 {
+            let (a, b, faces) = rotated(&next, axis, count)?;
+            next["from"] = json!(a);
+            next["to"] = json!(b);
+            next["faces"] = faces;
+        }
+    }
+    next["rotation"] = json!(residual);
+    Some(next)
+}
+
+fn rotated(c: &Value, axis: usize, turns: i32) -> Option<([f64; 3], [f64; 3], Value)> {
+    let u = (axis + 1) % 3;
+    let v = (axis + 2) % 3;
     let mut a: [f64; 3] = serde_json::from_value(c["from"].clone()).ok()?;
     let mut b: [f64; 3] = serde_json::from_value(c["to"].clone()).ok()?;
     let origin: [f64; 3] = serde_json::from_value(c["origin"].clone()).ok()?;
@@ -72,8 +121,6 @@ fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
             ("east", 270),
         ],
     };
-    let turns = (angle / 90.).round() as i32;
-    rotation[axis] -= 90. * turns as f64;
     let mut faces = c.get("faces")?.as_object()?.clone();
     // A full turn has zero remapping steps but must obey the same face rules.
     for face in faces.values_mut().filter(|f| f.is_object()) {
@@ -105,7 +152,7 @@ fn rotated(c: &Value) -> Option<([f64; 3], [f64; 3], [f64; 3], Value)> {
         }
         faces = next;
     }
-    Some((a, b, rotation, Value::Object(faces)))
+    Some((a, b, Value::Object(faces)))
 }
 
 #[cfg(test)]
@@ -168,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn skip_unsupported_faces_and_box_uv_without_partial_changes() {
+    fn skip_unsupported_faces_without_partial_changes() {
         let cube = json!({"from":[0,0,0],"to":[1,2,3],"origin":[0,0,0],"rotation":[0,90,0],
             "faces":{"north":{"rotation":90.0},"east":{"rotation":45.5}}});
         let mut doc = json!({"elements":[cube]});
@@ -184,15 +231,49 @@ mod tests {
         doc["elements"][0]["rotation"] = json!([0, 90, 0]);
         doc["elements"][0]["faces"]["south"] = json!({"rotation":null});
         doc["elements"][0]["faces"]["east"]["rotation"] = json!(-90.0);
-        doc["meta"]["box_uv"] = json!(true);
+        doc["elements"][0]["rotation"] = json!([22.5, 90, 45]);
         let original = doc.clone();
         fold(&mut doc);
         assert_eq!(doc, original);
-        doc["elements"][0]["box_uv"] = json!(false);
+        doc["elements"][0]["rotation"] = json!([0, 90, 0]);
         fold(&mut doc);
         assert_eq!(doc["elements"][0]["faces"]["east"]["rotation"], 0);
         assert_eq!(doc["elements"][0]["faces"]["west"]["rotation"], 90);
         assert_eq!(doc["elements"][0]["faces"]["north"]["rotation"], 270);
+    }
+
+    #[test]
+    fn mirrored_box_and_compound_rotations_keep_vertex_uvs_and_normals() {
+        for mirror in [false, true] {
+            for angles in [
+                [90., 0., 0.],
+                [90., -90., 180.],
+                [22.5, 90., -90.],
+                [-90., 67.5, 270.],
+                [180., 90., -135.],
+            ] {
+                let mut doc = json!({"meta":{"box_uv":true},"elements":[{
+                    "from":[1,2,-1],"to":[7.5,6,1],"origin":[2,3,0],"rotation":angles,
+                    "uv_offset":[2,4],"mirror_uv":mirror,"faces":{"east":{"texture":null},"north":{"rotation":90}}
+                }]});
+                let prior = positions(&doc);
+                assert_eq!(prior.len(), 20);
+                fold(&mut doc);
+                assert_eq!(doc["elements"][0]["box_uv"], false);
+                let mut after = positions(&doc);
+                for v in prior {
+                    let idx = after
+                        .iter()
+                        .position(|w| v.iter().zip(w).all(|(a, b)| (a - b).abs() <= 1))
+                        .unwrap_or_else(|| panic!("{angles:?} {mirror}: {v:?}"));
+                    after.swap_remove(idx);
+                }
+                assert!(after.is_empty());
+                let once = doc.clone();
+                fold(&mut doc);
+                assert_eq!(once, doc);
+            }
+        }
     }
 
     #[test]
