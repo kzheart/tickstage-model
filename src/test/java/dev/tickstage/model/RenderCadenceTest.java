@@ -14,4 +14,16 @@ class RenderCadenceTest {
         }
         assertEquals(4, RenderCadence.interval(Double.POSITIVE_INFINITY,1));
     }
+
+    @Test void transitionReschedulesRelativeToLastSampleAndPlayForcesFirstFrame() {
+        var c = new RenderCadence();
+        c.reset(10);
+        assertEquals(1, c.sample(11, 4, true));
+        assertEquals(0, c.sample(12, 4, false));
+        assertEquals(4, c.sample(15, 4, false));
+        c.started(true);
+        assertEquals(1, c.sample(16, 4, false));
+        assertEquals(0, c.sample(17, 4, false));
+        assertEquals(1, c.sample(18, 1, true));
+    }
 }

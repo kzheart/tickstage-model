@@ -24,6 +24,7 @@ final class DisplayInstance implements ModelApi.Instance {
     private Location root;
     private long age;
     private int interval = 1;
+    private final RenderCadence cadence = new RenderCadence();
     private long nextDistanceCheck;
     private long renderedFrames;
 
@@ -140,6 +141,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     private void spawnParts() {
         interval = 1;
+        cadence.reset(age);
         nextDistanceCheck = 0;
         if (host != null) root = samplePose();
         try {
@@ -214,7 +216,10 @@ final class DisplayInstance implements ModelApi.Instance {
         nextDistanceCheck = 0;
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
-            if (host != null && plugin.mask != null) plugin.mask.set(p, host, true);
+            if (host != null && plugin.mask != null && !plugin.mask.set(p, host, true)) {
+                viewers.remove(viewer);
+                return;
+            }
             for (var d : parts) p.showEntity(plugin, d);
             if (target != null) p.showEntity(plugin, target);
         } else if (!ready && viewers.remove(viewer)) {
@@ -225,7 +230,8 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     // Called only after an uncancelled death. Never untrack a living combat target.
-    boolean beginDeath(LivingEntity dying) {
+    boolean beginDeath(LivingEntity dying, String clip) {
+        if (!rig.clips().containsKey(clip)) return false;
         if (closed || suspended || dying != host || viewers.isEmpty()) return false;
         deathOutro = true;
         // Capture the audience before untracking. Neither late joins nor pack changes
@@ -326,9 +332,9 @@ final class DisplayInstance implements ModelApi.Instance {
         age++;
         Location next = samplePose();
         int step = renderInterval(next);
-        boolean changed = step != interval;
+        int duration = cadence.sample(age, step, step != interval);
         interval = step;
-        boolean render = changed || age % interval == 0;
+        boolean render = duration > 0;
         if (render) renderedFrames++;
         boolean move = next.distanceSquared(root) > 1e-8 || Math.abs(next.getYaw() - root.getYaw()) > .01;
         for (int i = 0; i < parts.size(); i++) {
@@ -338,7 +344,7 @@ final class DisplayInstance implements ModelApi.Instance {
                 return;
             }
             if (!render) continue;
-            if (changed) d.setInterpolationDuration(interval);
+            if (d.getInterpolationDuration() != duration) d.setInterpolationDuration(duration);
             pose.part(i, scratch);
             if (!sent[i].equals(scratch, 1e-5f)) {
                 d.setInterpolationDelay(0);
@@ -350,11 +356,11 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {
-        return !closed && outroEnd == 0 && pose.play(layer, animation, mode, age + 1);
+        return !closed && outroEnd == 0 && cadence.started(pose.play(layer, animation, mode, age + 1));
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode, int fadeTicks, String rootBone) {
-        return !closed && outroEnd == 0 && pose.play(layer, animation, mode, fadeTicks > 0 ? age : age + 1, fadeTicks, rootBone);
+        return !closed && outroEnd == 0 && cadence.started(pose.play(layer, animation, mode, fadeTicks > 0 ? age : age + 1, fadeTicks, rootBone));
     }
 
     @Override public void stop(int layer, int fadeTicks) {

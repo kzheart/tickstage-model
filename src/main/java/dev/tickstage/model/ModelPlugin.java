@@ -43,11 +43,11 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                 return;
             }
         }
-        if (getConfig().getBoolean("packet-mask", true) && Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
+        if (getConfig().getBoolean("packet-mask", true)) {
             try {
-                mask = new PacketMask();
-                getLogger().info("Using per-player host masking via PacketEvents");
-            } catch (RuntimeException | LinkageError e) {
+                mask = new HostMask(dev.tickstage.model.wire.HostProtocol.resolve(Bukkit.getMinecraftVersion()), getLogger());
+                getLogger().info("Using native per-player host masking on " + Bukkit.getMinecraftVersion());
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 getLogger().warning("Using shared Paper visibility: " + e);
             }
         }
@@ -59,7 +59,15 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         load(getServer().getConsoleSender());
     }
 
+    private int networkTicks;
     private void tick() {
+        if (mask != null && ++networkTicks % 10 == 0) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (!mask.needsReset(player)) continue;
+                depart(player);
+                refreshViewers();
+            }
+        }
         if (capacityChanged) {
             capacityChanged = false;
             for (var instance : List.copyOf(waiting)) wake(instance);
@@ -88,10 +96,9 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     public void death(org.bukkit.event.entity.EntityDeathEvent event) {
         var model = byHost.get(event.getEntity().getUniqueId());
         if (model == null) return;
-        if (!model.beginDeath(event.getEntity())) { model.close(); return; }
         String clip = getConfig().getString("death-animations." + model.model,
             getConfig().getString("death-animation", "death"));
-        if (clip.isBlank() || !model.finish(clip, 200)) model.close();
+        if (clip.isBlank() || !model.beginDeath(event.getEntity(), clip) || !model.finish(clip, 200)) model.close();
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -171,6 +178,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     }
 
     void depart(Player player) {
+        if (mask != null) mask.quit(player.getUniqueId());
         for (var instance : live.values()) instance.visible(player, false);
     }
 

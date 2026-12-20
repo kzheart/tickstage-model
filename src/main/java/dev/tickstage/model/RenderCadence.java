@@ -2,7 +2,22 @@ package dev.tickstage.model;
 
 /** Visual updates only. Approach thresholds avoid oscillation at a distance boundary. */
 final class RenderCadence {
-    private RenderCadence() {}
+    private long last, next;
+
+    void reset(long age) { last = next = age; }
+
+    boolean started(boolean playing) {
+        if (playing) next = 0;
+        return playing;
+    }
+
+    int sample(long age, int step, boolean changed) {
+        if (!changed && age < next) return 0;
+        int elapsed = (int) (age - last);
+        last = age;
+        next = age + step;
+        return step == 1 ? 1 : Math.clamp(elapsed, 1, step);
+    }
 
     static int interval(double nearestSquared, int previous) {
         if (nearestSquared < 32 * 32) return 1;
