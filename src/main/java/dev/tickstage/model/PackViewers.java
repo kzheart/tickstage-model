@@ -52,12 +52,13 @@ final class PackViewers implements Listener {
         else if (!url.isBlank()) p.addResourcePack(pack, url, hash, "Tickstage Model", false);
     }
 
-    // An attached mob must stay targetable. Its invisibility is shared, so fall back
-    // to the vanilla mob for everyone if even one online player lacks the pack.
+    boolean loaded(Player player) { return loaded.contains(player.getUniqueId()); }
+
+    // Shared invisibility is only safe when all online players have the pack.
     void show(DisplayInstance model) {
         boolean shared = !loaded.isEmpty() && loaded.size() == Bukkit.getOnlinePlayers().size();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            model.visible(p, model.hostId() == null || plugin.mask != null ? loaded.contains(p.getUniqueId()) : shared);
+            model.visible(p, model.hostId() == null || plugin.mask != null ? loaded(p) : shared);
         }
         if (plugin.mask == null) model.maskHost(shared);
     }

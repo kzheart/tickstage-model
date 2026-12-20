@@ -64,8 +64,12 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         if (mask != null && ++networkTicks % 10 == 0) {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (!mask.needsReset(player)) continue;
-                depart(player);
-                refreshViewers();
+                mask.quit(player.getUniqueId());
+                for (var model : live.values()) {
+                    if (model.hostId() == null) continue;
+                    model.visible(player, false);
+                    model.visible(player, viewers.loaded(player));
+                }
             }
         }
         if (capacityChanged) {

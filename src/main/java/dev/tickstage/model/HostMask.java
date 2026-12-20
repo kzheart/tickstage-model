@@ -2,8 +2,9 @@ package dev.tickstage.model;
 
 import dev.tickstage.model.wire.HostProtocol;
 import io.netty.channel.*;
-import java.util.*;
 import io.netty.util.collection.IntObjectHashMap;
+import java.util.*;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.IntPredicate;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
@@ -47,19 +48,19 @@ final class HostMask {
                 if (!hidden) return true;
                 session = connect(player.getUniqueId(), protocol.channel(player));
             }
+            if (hidden && !session.matches(protocol.channel(player))) return false;
             boolean changed = session.change(id, hidden);
+            if (session.failed && hidden) return false;
             if (changed && host.isValid() && host.isTrackedBy(player)) {
                 Object snapshot = protocol.snapshot(host, hidden);
                 var slots = new EnumMap<EquipmentSlot, org.bukkit.inventory.ItemStack>(EquipmentSlot.class);
                 var gear = host.getEquipment();
                 if (gear != null) {
-
                     for (var slot : EquipmentSlot.values())
                         if (host.canUseEquipmentSlot(slot)) slots.put(slot, gear.getItem(slot));
                 }
                 if (!slots.isEmpty()) player.sendEquipmentChange(host, slots);
                 session.channel.writeAndFlush(snapshot).addListener(session.checkWrite);
-
             }
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -82,7 +83,7 @@ final class HostMask {
     void quit(UUID player) {
         var session = sessions.remove(player);
         if (session == null) return;
-        session.channel.eventLoop().execute(() -> {
+        session.enqueue(() -> {
             var pipeline = session.channel.pipeline();
             if (pipeline.context(session) != null) pipeline.remove(session);
         });
@@ -96,6 +97,7 @@ final class HostMask {
         private final Set<Integer> hidden = new HashSet<>();
         private final IntObjectHashMap<Boolean> ids = new IntObjectHashMap<>();
         private final IntPredicate masked = ids::containsKey;
+        private volatile boolean installing = true;
         private volatile boolean failed;
         private final ChannelFutureListener checkWrite = f -> {
             if (!f.isSuccess()) fail(f.cause());
@@ -106,10 +108,12 @@ final class HostMask {
         void install() {
             try { channel.pipeline().addAfter(protocol.encoder(), "tickstage_model", this); }
             catch (RuntimeException e) { fail(e); }
+            finally { installing = false; }
         }
 
         boolean matches(Channel active) {
             if (failed || channel != active || !channel.isActive()) return false;
+            if (installing) return !failed;
             var names = channel.pipeline().names();
             int encoder = names.indexOf(protocol.encoder());
             return encoder >= 0 && names.indexOf("tickstage_model") == encoder + 1
@@ -118,11 +122,20 @@ final class HostMask {
 
         boolean change(int id, boolean hide) {
             if (!(hide ? hidden.add(id) : hidden.remove(id))) return false;
-            channel.eventLoop().execute(() -> {
+            return enqueue(() -> {
                 if (hide) ids.put(id, Boolean.TRUE);
                 else ids.remove(id);
             });
-            return true;
+        }
+
+        private boolean enqueue(Runnable task) {
+            try {
+                channel.eventLoop().execute(task);
+                return true;
+            } catch (RejectedExecutionException e) {
+                fail(e);
+                return false;
+            }
         }
 
         private void fail(Throwable cause) {

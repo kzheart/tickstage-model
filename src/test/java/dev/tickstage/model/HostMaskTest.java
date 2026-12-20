@@ -37,6 +37,8 @@ class HostMaskTest {
         var b = channel();
         try {
             var first = mask.connect(player, a);
+            assertTrue(first.matches(a));
+            assertFalse(first.matches(b));
             first.change(501, true);
             a.runPendingTasks();
             assertTrue(first.matches(a));
@@ -73,6 +75,25 @@ class HostMaskTest {
             assertEquals("bad", c.readOutbound());
             assertEquals("gear", c.readOutbound());
             assertFalse(session.matches(c));
+        } finally { mask.close(); c.finishAndReleaseAll(); }
+    }
+
+    @Test void failedWriteSignalsResetWithoutRetryingTheSamePacket() {
+        var c = channel();
+        try {
+            c.pipeline().replace("encoder", "encoder", new ChannelOutboundHandlerAdapter() {
+                @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+                    promise.setFailure(new IllegalStateException("encoder rejected packet"));
+                }
+            });
+            var session = mask.connect(player, c);
+            session.change(501, true);
+            c.runPendingTasks();
+            var result = c.writeAndFlush("gear");
+            c.runPendingTasks();
+            assertInstanceOf(IllegalStateException.class, result.cause());
+            assertFalse(session.matches(c));
+            assertNull(c.readOutbound());
         } finally { mask.close(); c.finishAndReleaseAll(); }
     }
 

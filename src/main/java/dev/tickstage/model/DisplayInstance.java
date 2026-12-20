@@ -183,7 +183,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     void suspend() {
         if (closed || suspended) return;
-        if (outroEnd > 0 || host != null && !host.isPersistent()) { close(); return; }
+        if (outroEnd > 0 || host != null && (host.isDead() || !host.isPersistent())) { close(); return; }
         plugin.release(cost());
         suspended = true;
         discardParts();
@@ -289,6 +289,7 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     @Override public boolean finish(String animation, int maxTicks) {
+        if (host != null && host.isDead() && !deathOutro) return false;
         if (closed || suspended || outroEnd > 0 || animation == null || maxTicks < 1 || maxTicks > 6000)
             return false;
         var clip = rig.clips().get(animation);
