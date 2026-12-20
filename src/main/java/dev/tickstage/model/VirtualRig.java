@@ -19,6 +19,7 @@ final class VirtualRig {
     private final Object destroy;
     private Object full, delta;
     private boolean warned;
+    private boolean frozen;
     private int rescan;
 
     VirtualRig(DisplayProtocol wire, int count) {
@@ -60,6 +61,9 @@ final class VirtualRig {
 
     int audience() { return shown.size(); }
 
+    // A dying host no longer exists for tracking. Preserve only its last observers.
+    void freezeAudience() { frozen = true; }
+
     boolean shown(UUID id) { return shown.contains(id); }
 
     void hide(Player player) {
@@ -85,6 +89,7 @@ final class VirtualRig {
 
     boolean sendFrame(UUID id, Player player, Location at, Matrix4f[] poses) {
         if (!shown.contains(id)) {
+            if (frozen) return false;
             if (full == null) full = snapshot(at, poses);
             if (!send(player, full)) return false;
             shown.add(id);
@@ -103,10 +108,11 @@ final class VirtualRig {
     boolean canWatch(Player p, LivingEntity host, Location at) {
         return at.getWorld() == p.getWorld()
             && p.isChunkSent(Chunk.getChunkKey(at.getBlockX() >> 4, at.getBlockZ() >> 4))
-            && (host != null ? host.isTrackedBy(p) : inRange(p, at));
+            && (frozen || (host != null ? host.isTrackedBy(p) : inRange(p, at)));
     }
 
-    void flush(Set<UUID> eligible, LivingEntity host, Location at, Matrix4f[] poses, HostMask mask) {
+    List<Player> flush(Set<UUID> eligible, LivingEntity host, Location at, Matrix4f[] poses) {
+        List<Player> failed = null;
         // Only active viewers need per-tick updates. Discover entrants separately.
         for (var it = shown.iterator(); it.hasNext();) {
             UUID id = it.next();
@@ -117,22 +123,24 @@ final class VirtualRig {
                 continue;
             }
             if (!sendFrame(id, player, at, poses)) {
-                it.remove();
-                send(player, destroy);
-                if (host != null && mask != null) mask.set(player, host, false);
+                if (failed == null) failed = new ArrayList<>();
+                failed.add(player);
             }
         }
-        if (shown.size() < eligible.size() && (host != null || --rescan <= 0)) {
+        if (!frozen && shown.size() < eligible.size() && (host != null || --rescan <= 0)) {
             rescan = 5;
             var nearby = host == null ? at.getNearbyPlayers(64) : host.getTrackedBy();
             for (Player player : nearby) {
                 UUID id = player.getUniqueId();
                 if (!eligible.contains(id) || shown.contains(id) || !canWatch(player, host, at)) continue;
-                boolean delivered = sendFrame(id, player, at, poses);
-                if (host != null && mask != null && !mask.set(player, host, delivered)) hide(player);
+                if (!sendFrame(id, player, at, poses)) {
+                    if (failed == null) failed = new ArrayList<>();
+                    failed.add(player);
+                }
             }
         }
         endFrame();
+        return failed == null ? List.of() : failed;
     }
 
     private boolean inRange(Player player, Location at) {

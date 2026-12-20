@@ -228,8 +228,10 @@ final class DisplayInstance implements ModelApi.Instance {
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             if (virtual != null && virtual.canWatch(p, host, root)) {
-                virtual.sendFrame(viewer, p, root, sent);
-                if (!virtual.shown(viewer)) return;
+                if (!virtual.sendFrame(viewer, p, root, sent)) {
+                    viewers.remove(viewer);
+                    return;
+                }
             }
             if (host != null && plugin.mask != null && !plugin.mask.set(p, host, true)) {
                 if (virtual != null) virtual.hide(p);
@@ -250,7 +252,6 @@ final class DisplayInstance implements ModelApi.Instance {
     boolean beginDeath(LivingEntity dying, String clip) {
         if (!rig.clips().containsKey(clip)) return false;
         if (closed || suspended || dying != host || viewers.isEmpty()) return false;
-        deathOutro = true;
         // Capture the audience before untracking. Neither late joins nor pack changes
         // should put a detached model over a vanilla death already in progress.
         for (UUID viewer : List.copyOf(viewers)) {
@@ -259,6 +260,8 @@ final class DisplayInstance implements ModelApi.Instance {
             else if (!dying.isTrackedBy(player) || (virtual != null && !virtual.shown(viewer))) visible(player, false);
         }
         if (viewers.isEmpty()) return false;
+        deathOutro = true;
+        if (virtual != null) virtual.freezeAudience();
         if (plugin.mask == null) dying.setVisibleByDefault(false);
         else {
             for (UUID id : viewers) {
@@ -377,7 +380,9 @@ final class DisplayInstance implements ModelApi.Instance {
             }
         }
         if (move) root = next;
-        if (virtual != null) virtual.flush(viewers, host, root, sent, plugin.mask);
+        if (virtual != null) {
+            for (Player failed : virtual.flush(viewers, host, root, sent)) visible(failed, false);
+        }
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {

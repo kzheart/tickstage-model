@@ -102,4 +102,17 @@ class VirtualRigTest {
         assertEquals(List.of("pose1:1"), wire.sent.getLast());
         assertEquals(1, rig.audience());
     }
+
+    @Test void deathKeepsOnlyExistingObserversAndDoesNotRespawnAfterReset() {
+        show(a);
+        rig.endFrame();
+        rig.freezeAudience();
+        rig.change(0, poses[0], 1);
+        assertTrue(rig.sendFrame(a, null, null, poses));
+        assertFalse(rig.sendFrame(b, null, null, poses));
+        rig.remove(a, null);
+        assertFalse(rig.sendFrame(a, null, null, poses));
+        assertEquals(0, rig.audience());
+        assertEquals("[1, 2]", wire.sent.getLast());
+    }
 }
