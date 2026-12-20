@@ -2,6 +2,7 @@ package dev.tickstage.model;
 
 import dev.tickstage.model.wire.DisplayProtocol;
 import java.util.*;
+import java.util.function.Consumer;
 import org.bukkit.*;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.ItemStack;
@@ -17,12 +18,14 @@ final class VirtualRig {
     private final Set<UUID> shown = new HashSet<>();
     private final List<Object> changes = new ArrayList<>();
     private final Object destroy;
+    private final Consumer<Runnable> nextTick;
     private Object full, delta;
     private boolean warned;
     private boolean frozen;
     private int rescan;
 
-    VirtualRig(DisplayProtocol wire, int count) {
+    VirtualRig(DisplayProtocol wire, int count, Consumer<Runnable> nextTick) {
+        this.nextTick = nextTick;
         this.wire = wire;
         ids = new int[count];
         uuids = new UUID[count];
@@ -61,7 +64,7 @@ final class VirtualRig {
 
     int audience() { return shown.size(); }
 
-    // A dying host no longer exists for tracking. Preserve only its last observers.
+    // Detached outros retain only their last observers, independent of prop range.
     void freezeAudience() { frozen = true; }
 
     boolean shown(UUID id) { return shown.contains(id); }
@@ -73,7 +76,15 @@ final class VirtualRig {
     }
 
     void remove(UUID id, Player player) {
-        if (shown.remove(id)) send(player, destroy);
+        if (shown.remove(id)) destroy(id, player);
+    }
+
+    private void destroy(UUID id, Player player) {
+        if (send(player, destroy)) return;
+        // One bounded retry. A successful re-entry must never be removed by an old task.
+        nextTick.accept(() -> {
+            if (!shown.contains(id) && player.isOnline()) send(player, destroy);
+        });
     }
 
     private boolean send(Player player, Object packet) {
@@ -119,7 +130,7 @@ final class VirtualRig {
             Player player = Bukkit.getPlayer(id);
             if (player == null || !eligible.contains(id) || !canWatch(player, host, at)) {
                 it.remove();
-                if (player != null) send(player, destroy);
+                if (player != null) destroy(id, player);
                 continue;
             }
             if (!sendFrame(id, player, at, poses)) {

@@ -33,7 +33,8 @@ class VirtualRigTest {
 
     private final UUID a = UUID.randomUUID(), b = UUID.randomUUID();
     private final Wire wire = new Wire();
-    private final VirtualRig rig = new VirtualRig(wire, 2);
+    private final List<Runnable> retries = new ArrayList<>();
+    private final VirtualRig rig = new VirtualRig(wire, 2, retries::add);
     private final Matrix4f[] poses = {new Matrix4f(), new Matrix4f()};
     private void show(UUID viewer) { rig.sendFrame(viewer, null, null, poses); }
 
@@ -114,5 +115,17 @@ class VirtualRigTest {
         assertFalse(rig.sendFrame(a, null, null, poses));
         assertEquals(0, rig.audience());
         assertEquals("[1, 2]", wire.sent.getLast());
+    }
+
+    @Test void failedRemovalCannotDestroyAReenteredViewer() {
+        show(a);
+        wire.reject = true;
+        rig.remove(a, null);
+        assertEquals(1, retries.size());
+        wire.reject = false;
+        show(a);
+        retries.getFirst().run();
+        assertEquals(2, wire.sent.size());
+        assertTrue(rig.shown(a));
     }
 }

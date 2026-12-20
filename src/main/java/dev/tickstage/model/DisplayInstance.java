@@ -147,7 +147,9 @@ final class DisplayInstance implements ModelApi.Instance {
         nextDistanceCheck = 0;
         if (host != null) root = samplePose();
         try {
-            if (plugin.displays != null) virtual = new VirtualRig(plugin.displays, sent.length);
+            if (plugin.displays != null) virtual = new VirtualRig(plugin.displays, sent.length, task -> {
+                if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, task);
+            });
             for (int i = 0; i < sent.length; i++) {
                 Catalog.Part part = rig.parts()[i];
                 Matrix4f matrix = sent[i] = pose.part(i, new Matrix4f());
@@ -261,7 +263,6 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         if (viewers.isEmpty()) return false;
         deathOutro = true;
-        if (virtual != null) virtual.freezeAudience();
         if (plugin.mask == null) dying.setVisibleByDefault(false);
         else {
             for (UUID id : viewers) {
@@ -276,6 +277,11 @@ final class DisplayInstance implements ModelApi.Instance {
 
     void maskHost(boolean ready) {
         if (host == null) return;
+        // Shared invisibility is all-or-nothing, including synchronous send failures.
+        if (ready && viewers.size() != Bukkit.getOnlinePlayers().size()) {
+            for (Player p : Bukkit.getOnlinePlayers()) visible(p, false);
+            ready = false;
+        }
         if (ready && !closed && !host.isInvisible()) {
             host.getPersistentDataContainer().set(plugin.ownerKey, PersistentDataType.STRING, id.toString());
             host.setInvisible(true);
@@ -327,6 +333,7 @@ final class DisplayInstance implements ModelApi.Instance {
             }
         }
         if (host != null && plugin.mask != null) plugin.mask.release(host, !deathOutro);
+        if (virtual != null && host != null) virtual.freezeAudience();
         maskHost(false);
         plugin.detach(this);
         hostId = null;
@@ -381,7 +388,12 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         if (move) root = next;
         if (virtual != null) {
-            for (Player failed : virtual.flush(viewers, host, root, sent)) visible(failed, false);
+            var failed = virtual.flush(viewers, host, root, sent);
+            for (Player player : failed) visible(player, false);
+            if (!failed.isEmpty() && plugin.mask == null && host != null) {
+                for (Player p : Bukkit.getOnlinePlayers()) visible(p, false);
+                maskHost(false);
+            }
         }
     }
 
