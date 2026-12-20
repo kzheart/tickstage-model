@@ -32,7 +32,7 @@ final class DisplayInstance implements ModelApi.Instance {
     String renderStatus() {
         return "model=" + model + " age=" + age + " interval=" + interval + " frames=" + renderedFrames
             + " displays=" + size() + " suspended=" + suspended
-            + (virtual == null ? " backend=world" : " backend=virtual shown=" + virtual.audience());
+            + (virtual == null ? " backend=world" : " backend=virtual shown=" + virtual.audience() + virtual.stats());
     }
 
     private int renderInterval(Location at) {
@@ -362,6 +362,7 @@ final class DisplayInstance implements ModelApi.Instance {
         age++;
         Location next = samplePose();
         int step = renderInterval(next);
+        boolean viewerLod = plugin.distanceLod && !finishing() && !cadence.forced();
         int duration = cadence.sample(age, step, step != interval);
         interval = step;
         boolean render = duration > 0;
@@ -377,7 +378,7 @@ final class DisplayInstance implements ModelApi.Instance {
             if (!render) continue;
             pose.part(i, scratch);
             if (!sent[i].equals(scratch, 1e-5f)) {
-                if (virtual != null) virtual.change(i, scratch, duration);
+                if (virtual != null) virtual.change(i);
                 else {
                     if (d.getInterpolationDuration() != duration) d.setInterpolationDuration(duration);
                     d.setInterpolationDelay(0);
@@ -388,7 +389,7 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         if (move) root = next;
         if (virtual != null) {
-            var failed = virtual.flush(viewers, host, root, sent);
+            var failed = virtual.flush(viewers, host, root, sent, viewerLod);
             for (Player player : failed) visible(player, false);
             if (!failed.isEmpty() && plugin.mask == null && host != null) {
                 for (Player p : Bukkit.getOnlinePlayers()) visible(p, false);

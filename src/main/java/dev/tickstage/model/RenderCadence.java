@@ -6,6 +6,8 @@ final class RenderCadence {
 
     void reset(long age) { last = next = age; }
 
+    boolean forced() { return next == 0; }
+
     boolean started(boolean playing) {
         if (playing) next = 0;
         return playing;

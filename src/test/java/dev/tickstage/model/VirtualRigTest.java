@@ -39,7 +39,7 @@ class VirtualRigTest {
     private void show(UUID viewer) { rig.sendFrame(viewer, null, null, poses); }
 
     @Test void shareSnapshotsAndDeltasButNeverSendDeltasBeforeSpawn() {
-        rig.change(1, poses[1], 4);
+        rig.change(1);
         assertEquals(0, wire.transforms);
         show(a);
         show(b);
@@ -50,12 +50,12 @@ class VirtualRigTest {
         show(a);
         assertEquals(2, wire.sent.size());
         rig.move(null);
-        rig.change(1, poses[1], 2);
+        rig.change(1);
         show(a);
         show(b);
         show(UUID.randomUUID());
         rig.endFrame();
-        assertEquals(List.of("move1", "move2", "pose2:2"), wire.sent.get(2));
+        assertEquals(List.of("move1", "move2", "pose2:1"), wire.sent.get(2));
         assertSame(wire.sent.get(2), wire.sent.get(3));
         assertEquals(wire.sent.getFirst(), wire.sent.getLast());
     }
@@ -94,7 +94,7 @@ class VirtualRigTest {
         show(a);
         show(b);
         rig.endFrame();
-        rig.change(0, poses[0], 1);
+        rig.change(0);
         wire.reject = true;
         assertFalse(rig.sendFrame(a, null, null, poses));
         rig.remove(a, null);
@@ -108,7 +108,7 @@ class VirtualRigTest {
         show(a);
         rig.endFrame();
         rig.freezeAudience();
-        rig.change(0, poses[0], 1);
+        rig.change(0);
         assertTrue(rig.sendFrame(a, null, null, poses));
         assertFalse(rig.sendFrame(b, null, null, poses));
         rig.remove(a, null);
@@ -127,5 +127,38 @@ class VirtualRigTest {
         retries.getFirst().run();
         assertEquals(2, wire.sent.size());
         assertTrue(rig.shown(a));
+    }
+
+    @Test void nearbyViewerDoesNotForceDistantViewerToReceiveEveryPose() {
+        show(a);
+        show(b);
+        rig.endFrame();
+        for (int t = 1; t <= 9; t++) {
+            if (t == 1 || t == 2) rig.change(1);
+            else rig.change(0);
+            show(a);
+            rig.sendFrame(b, null, null, poses, 55 * 55);
+            rig.endFrame();
+        }
+        assertEquals(2 + 9 + 3, wire.sent.size());
+        assertEquals(List.of("pose2:1"), wire.sent.get(3));
+        assertEquals(List.of("pose1:4", "pose2:4"), wire.sent.get(8));
+        assertEquals(List.of("pose1:4"), wire.sent.getLast());
+    }
+
+    @Test void lastBoneAndMotionSurviveSkippedFrames() {
+        var big = new VirtualRig(wire, 64, retries::add);
+        var bones = new Matrix4f[64];
+        big.sendFrame(a,null,null,bones);
+        big.endFrame();
+        big.sendFrame(a,null,null,bones,3000);
+        big.endFrame();
+        big.change(63);
+        big.move(null);
+        big.sendFrame(a,null,null,bones,3000);
+        assertEquals(64, ((List<?>) wire.sent.getLast()).size());
+        big.endFrame();
+        big.sendFrame(a,null,null,bones,0);
+        assertEquals(List.of("pose66:1"), wire.sent.getLast());
     }
 }
