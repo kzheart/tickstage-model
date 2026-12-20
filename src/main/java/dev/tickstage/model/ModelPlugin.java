@@ -24,6 +24,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     HostMask mask;
     dev.tickstage.model.wire.DisplayProtocol displays;
     boolean distanceLod;
+    final ViewerBudget viewerBudget = new ViewerBudget();
     private Catalog catalog;
     private Blueprints blueprints;
     private PackServer http;
@@ -70,6 +71,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
 
     private int networkTicks;
     private void tick() {
+        viewerBudget.beginTick();
         if (mask != null && ++networkTicks % 10 == 0) {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (!mask.needsReset(player)) continue;
@@ -233,6 +235,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                         if (url.isBlank()) url = "http://127.0.0.1:" + http.port() + "/" + next.sha1() + ".zip";
                     }
                     viewers.reset(next.sha1(), url, getConfig().getBoolean("assume-pack-loaded"));
+                    viewerBudget.target = getConfig().getInt("viewer-update-budget", 256);
                     distanceLod = getConfig().getBoolean("distance-lod", true);
                     catalog = next;
                     for (var instance : List.copyOf(live.values())) {

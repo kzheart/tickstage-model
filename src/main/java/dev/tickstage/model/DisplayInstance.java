@@ -220,6 +220,16 @@ final class DisplayInstance implements ModelApi.Instance {
     @Override public UUID id() { return id; }
     @Override public boolean valid() { return !closed; }
 
+    private boolean deferred;
+    private void deferShow() {
+        if (deferred) return;
+        deferred = true;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            deferred = false;
+            if (!closed && !suspended && !finishing()) plugin.show(this);
+        }, 5);
+    }
+
     void resetClient(Player p) {
         if (virtual != null) virtual.hide(p);
     }
@@ -230,6 +240,11 @@ final class DisplayInstance implements ModelApi.Instance {
         UUID viewer = p.getUniqueId();
         if (ready && !closed && viewers.add(viewer)) {
             if (virtual != null && virtual.canWatch(p, host, root)) {
+                if (!plugin.displays.writable(p)) {
+                    viewers.remove(viewer);
+                    deferShow();
+                    return;
+                }
                 if (!virtual.sendFrame(viewer, p, root, sent)) {
                     viewers.remove(viewer);
                     return;
@@ -325,7 +340,7 @@ final class DisplayInstance implements ModelApi.Instance {
             Location at = samplePose();
             if (at.getWorld() != root.getWorld() || !at.isChunkLoaded()) return false;
             if (!root.equals(at)) {
-                if (virtual != null) virtual.move(at);
+                if (virtual != null) virtual.move();
                 for (ItemDisplay part : parts) {
                     if (!part.teleport(at)) { close(); return false; }
                 }
@@ -361,14 +376,15 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         age++;
         Location next = samplePose();
-        int step = renderInterval(next);
+        // Virtual viewers own the only send clock. Sample every tick to retain short clips.
+        int step = virtual == null ? renderInterval(next) : 1;
         boolean viewerLod = plugin.distanceLod && !finishing() && !cadence.forced();
         int duration = cadence.sample(age, step, step != interval);
         interval = step;
         boolean render = duration > 0;
         if (render) renderedFrames++;
         boolean move = next.distanceSquared(root) > 1e-8 || Math.abs(next.getYaw() - root.getYaw()) > .01;
-        if (virtual != null && move) virtual.move(next);
+        if (virtual != null && move) virtual.move();
         for (int i = 0; i < sent.length; i++) {
             ItemDisplay d = virtual == null ? parts.get(i) : null;
             if (d != null && (!d.isValid() || (move && !d.teleport(next)))) {
@@ -389,7 +405,7 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         if (move) root = next;
         if (virtual != null) {
-            var failed = virtual.flush(viewers, host, root, sent, viewerLod);
+            var failed = virtual.flush(viewers, host, root, sent, viewerLod, plugin.viewerBudget);
             for (Player player : failed) visible(player, false);
             if (!failed.isEmpty() && plugin.mask == null && host != null) {
                 for (Player p : Bukkit.getOnlinePlayers()) visible(p, false);

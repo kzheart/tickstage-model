@@ -17,12 +17,16 @@ final class VirtualRig {
     private final boolean[] bright;
     private static final class Viewer {
         long pending;
+        boolean moved;
+        boolean fresh = true;
+        int smoothing = 1;
         int step = 1;
         long last;
     }
-    private record Batch(long mask, int ticks) {}
+    private record Batch(long mask, int ticks, boolean moved, int smoothing) {}
     private final Map<UUID, Viewer> shown = new HashMap<>();
-    private final List<Object> moves = new ArrayList<>();
+    private boolean moving;
+    private long recentPose = -10, recentMove = -10, blocked;
     private final Map<Batch, Object> batches = new HashMap<>();
     private long dirty, tick, snapshots, deltas, transforms;
     private final Object destroy;
@@ -54,11 +58,13 @@ final class VirtualRig {
     void change(int i) {
         full = null;
         dirty |= 1L << i;
+        recentPose = tick;
     }
 
-    void move(Location at) {
+    void move() {
         full = null;
-        if (!shown.isEmpty()) for (int id : ids) moves.add(wire.move(id, at));
+        moving = true;
+        recentMove = tick;
     }
 
     private Object snapshot(Location at, Matrix4f[] poses) {
@@ -107,7 +113,7 @@ final class VirtualRig {
     }
 
     String stats() {
-        return " snapshots=" + snapshots + " deltas=" + deltas + " transforms=" + transforms;
+        return " snapshots=" + snapshots + " deltas=" + deltas + " transforms=" + transforms + " blocked=" + blocked;
     }
 
     boolean sendFrame(UUID id, Player player, Location at, Matrix4f[] poses) {
@@ -115,31 +121,46 @@ final class VirtualRig {
     }
 
     boolean sendFrame(UUID id, Player player, Location at, Matrix4f[] poses, double distanceSquared) {
+        return sendFrame(id, player, at, poses, distanceSquared, 1);
+    }
+
+    boolean sendFrame(UUID id, Player player, Location at, Matrix4f[] poses, double distanceSquared, int minimum) {
         Viewer viewer = shown.get(id);
         if (viewer == null) {
             if (frozen) return false;
             if (full == null) full = snapshot(at, poses);
             if (!send(player, full)) return false;
             viewer = new Viewer();
-            viewer.last = tick;
+            viewer.last = tick - 1;
             shown.put(id, viewer);
             snapshots++;
             return true;
         }
         // Catalog limits rigs to 64 parts. Retain indices, never queue stale matrices.
         viewer.pending |= dirty;
-        int step = RenderCadence.interval(distanceSquared, viewer.step);
+        viewer.moved |= moving;
+        if (viewer.pending == 0 && !viewer.moved) return true;
+        if (!wire.writable(player)) {
+            blocked++;
+            return true;
+        }
+        int step = Math.max(minimum, RenderCadence.interval(distanceSquared, viewer.step));
         long elapsed = tick - viewer.last;
         boolean due = elapsed >= step || step != viewer.step;
         viewer.step = step;
-        long mask = due ? viewer.pending : 0;
-        if (moves.isEmpty() && mask == 0) return true;
-        int ticks = mask == 0 ? 0 : Math.clamp(elapsed, 1, step);
-        var key = new Batch(mask, ticks);
+        if (!due) return true;
+        long mask = viewer.pending;
+        int ticks = viewer.fresh || elapsed > step ? 1 : step;
+        viewer.fresh = false;
+        boolean smooth = viewer.moved && viewer.smoothing != step;
+        var key = new Batch(mask, ticks, viewer.moved, smooth ? step : 0);
         Object packet = batches.get(key);
         if (packet == null) {
-            var packets = new ArrayList<Object>(moves.size() + Long.bitCount(mask));
-            packets.addAll(moves);
+            var packets = new ArrayList<Object>(Long.bitCount(mask) + (viewer.moved ? ids.length : 0));
+            if (viewer.moved) for (int part : ids) {
+                if (smooth) packets.add(wire.smoothing(part, step));
+                packets.add(wire.move(part, at));
+            }
             for (long m = mask; m != 0; m &= m - 1) {
                 int i = Long.numberOfTrailingZeros(m);
                 packets.add(wire.transform(ids[i], poses[i], ticks, null, false));
@@ -150,17 +171,17 @@ final class VirtualRig {
         if (!send(player, packet)) return false;
         deltas++;
         transforms += Long.bitCount(mask);
-        if (mask != 0) {
-            viewer.pending = 0;
-            viewer.last = tick;
-        }
+        if (smooth) viewer.smoothing = step;
+        viewer.moved = false;
+        viewer.pending = 0;
+        viewer.last = tick;
         return true;
     }
 
     void endFrame() {
         tick++;
         dirty = 0;
-        moves.clear();
+        moving = false;
         batches.clear();
         full = null;
     }
@@ -171,7 +192,9 @@ final class VirtualRig {
             && (frozen || (host != null ? host.isTrackedBy(p) : distanceSquared(p, at) <= 64 * 64));
     }
 
-    List<Player> flush(Set<UUID> eligible, LivingEntity host, Location at, Matrix4f[] poses, boolean lod) {
+    List<Player> flush(Set<UUID> eligible, LivingEntity host, Location at, Matrix4f[] poses, boolean lod, ViewerBudget budget) {
+        // Count recently changing bones and root motion separately; stationary rigs cost nothing.
+        int cost = ids.length * ((tick - recentPose <= 5 ? 1 : 0) + (tick - recentMove <= 5 ? 1 : 0));
         List<Player> failed = null;
         // Only active viewers need per-tick updates. Discover entrants separately.
         for (var it = shown.keySet().iterator(); it.hasNext();) {
@@ -182,7 +205,8 @@ final class VirtualRig {
                 if (player != null) destroy(id, player);
                 continue;
             }
-            if (!sendFrame(id, player, at, poses, lod ? distanceSquared(player, at) : 0)) {
+            int minimum = budget.record(player, cost);
+            if (!sendFrame(id, player, at, poses, lod ? distanceSquared(player, at) : 0, lod ? minimum : 1)) {
                 if (failed == null) failed = new ArrayList<>();
                 failed.add(player);
             }
@@ -193,6 +217,7 @@ final class VirtualRig {
             for (Player player : nearby) {
                 UUID id = player.getUniqueId();
                 if (!eligible.contains(id) || shown.containsKey(id) || !canWatch(player, host, at)) continue;
+                if (!wire.writable(player)) { blocked++; continue; }
                 if (!sendFrame(id, player, at, poses, lod ? distanceSquared(player, at) : 0)) {
                     if (failed == null) failed = new ArrayList<>();
                     failed.add(player);

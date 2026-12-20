@@ -19,6 +19,8 @@ public interface DisplayProtocol {
     int allocate();
     Object spawn(int id, UUID uuid, Location at);
     Object transform(int id, Matrix4f pose, int ticks, ItemStack initialItem, boolean bright);
+    boolean writable(Player player);
+    Object smoothing(int id, int ticks);
     Object move(int id, Location at);
     Object remove(int[] ids);
     Object bundle(List<Object> packets);

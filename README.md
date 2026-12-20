@@ -44,7 +44,9 @@ Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版�
 - Paper 1.21.11 默认使用服务端自带的 Netty，按玩家隐藏宿主外观和装备，保留原版碰撞与攻击。无需安装 PacketEvents 或 ProtocolLib。未知版本、绑定失败或关闭 packet-mask 时使用共享隐身，有人未加载资源包时绑定生物回退原版。独立摆件始终按玩家显示。暂不支持分部位判定和骑乘。
 - virtual-displays 默认开启，重启生效。每个部件从原版分配器取一个 ID，仅向收到区块并加载资源包的玩家发包，绑定模型跟随宿主追踪，独立摆件范围为 64 格。世界中保留战斗宿主及按需创建的 Interaction。关闭开关或启动时无法绑定协议会使用世界中的 ItemDisplay。
 - /tmodel list 的 displays 和 reserved 统计逻辑部件及其预算。/tmodel detail 里的 backend=virtual 表示纯发包，shown 表示当前收到模型的玩家数。用服务端命令 `execute unless entity @e[type=minecraft:item_display] run say ZERO_WORLD_DISPLAYS` 可在独立测试服交叉核对。
-- distance-lod 默认开启。最近可见玩家在近、中、远距离时，分别每 1、2、4 刻更新部件矩阵。向远处越过 34 和 50 格时降频，靠近到 48 和 32 格以内时升频。挂点继续逐刻计算，退场逐刻播放。用 `/tmodel detail <实例UUID>` 查看 age、interval 和 frames。
+- distance-lod 默认开启。虚拟部件按玩家独立决定每 1、2、4 刻发一次更新。向外超过 34、50 格时降频，靠近到 48、32 格以内时升频。世界实体后端仍由最近玩家决定。挂点逐刻计算，切换动画和退场时优先更新。虚拟部件只保留最新姿态，网络通道不可写时推迟更新。
+- viewer-update-budget 默认 256，表示每位玩家每刻的部件更新目标。按上一刻可见且最近 6 刻内有更新的模型部件数估算。根移动和姿态各计一次。超过目标时至少间隔两刻，超过两倍时至少间隔四刻。设为 0 可仅按距离控制。关闭 distance-lod 会同时关闭预算降频。以上是频率策略，不保证固定带宽。
+- 用 `/tmodel detail <实例UUID>` 区分实例采样 frames 和虚拟部件发包。snapshots 为全量，deltas 为增量，transforms 为增量中的骨骼变换数，blocked 为通道不可写时推迟的次数。计数在部件重建后重置。压测方法见 [bench](bench/README.md)。
 - 本地集成测试使用 mct.json 的独立 profile，需自行准备 Paper、客户端和已接受许可的测试服。运行目录、日志、原始蓝图和构建产物不进仓。
 
 ## 验证记录

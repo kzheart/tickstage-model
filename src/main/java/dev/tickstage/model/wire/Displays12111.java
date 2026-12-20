@@ -15,7 +15,7 @@ final class Displays12111 implements DisplayProtocol {
     private static final String SYNC = "net.minecraft.network.syncher.";
     private final Constructor<?> add, data, teleport, position, vector, destroy, bundle, transform;
     private final Method nextId, handle, send, copy, create;
-    private final Field connection;
+    private final Field connection, network, channel;
     private final Object itemType, zero, item, brightness, delay, duration, movement;
     private final Object[] components = new Object[4];
     private final Method[] getters = new Method[4];
@@ -27,6 +27,8 @@ final class Displays12111 implements DisplayProtocol {
         nextId = Class.forName(ENTITY + "Entity").getMethod("nextEntityId");
         handle = Class.forName("org.bukkit.craftbukkit.entity.CraftPlayer").getMethod("getHandle");
         connection = Class.forName("net.minecraft.server.level.ServerPlayer").getField("connection");
+        network = connection.getType().getField("connection");
+        channel = network.getType().getField("channel");
         send = connection.getType().getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"));
         copy = Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack").getMethod("asNMSCopy", ItemStack.class);
         itemType = type.getField("ITEM_DISPLAY").get(null);
@@ -87,6 +89,21 @@ final class Displays12111 implements DisplayProtocol {
                 values.add(create.invoke(null, components[i], getters[i].invoke(tr)));
             return data.newInstance(id, values);
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override public boolean writable(Player player) {
+        try {
+            var listener = connection.get(handle.invoke(player));
+            return ((io.netty.channel.Channel) channel.get(network.get(listener))).isWritable();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Let normal delivery report a connection failure and restore visibility.
+            return true;
+        }
+    }
+
+    @Override public Object smoothing(int id, int ticks) {
+        try { return data.newInstance(id, List.of(create.invoke(null, movement, ticks))); }
+        catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 
     @Override public Object move(int id, Location at) {

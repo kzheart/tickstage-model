@@ -26,8 +26,12 @@ final class HostMask {
     boolean needsReset(Player player) {
         var current = sessions.get(player.getUniqueId());
         if (current == null) return false;
-        try { return !current.matches(protocol.channel(player)); }
-        catch (ReflectiveOperationException | RuntimeException e) { return true; }
+        try {
+            Channel active = protocol.channel(player);
+            // Disconnect and configuration can precede Bukkit's quit event.
+            return active.isActive() && active.pipeline().context(protocol.encoder()) != null
+                && !current.matches(active);
+        } catch (ReflectiveOperationException | RuntimeException e) { return true; }
     }
 
     Projection connect(UUID id, Channel channel) {

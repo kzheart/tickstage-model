@@ -12,13 +12,15 @@ for i in range(64):
         dict(
             name="link" + str(i),
             parent=i - 1 if i % 8 else -1,
-            offset=[0.22, 0, 0] if i % 8 else [0, 1.5, 0],
+            offset=[7, 0, 0] if i % 8 else [0, 44, 0],
             rotation=[0, 0, 0 if i % 8 else math.degrees(angle)],
         )
     )
-    matrix = [0.15, 0, 0, 0, 0, 0.15, 0, 0, 0, 0, 0.15, 0, 0, 0, 0, 1]
-    geometry.append(dict(parts[i % len(parts)], bone=i, local=matrix))
-    for k, amp in enumerate((0.012, 12, 0.045)):
+    matrix = [4.5, 0, 0, 0, 0, 4.5, 0, 0, 0, 0, 4.5, 0, 0, 0, 0, 1]
+    geometry.append(
+        dict(parts[0 if i % 8 == 7 else 6], bone=i, local=matrix, bright=True)
+    )
+    for k, amp in enumerate((0.35, 12, 0.045)):
         values = [
             round(
                 (1 if k == 2 else 0)

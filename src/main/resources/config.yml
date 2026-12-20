@@ -22,3 +22,7 @@ distance-lod: true
 
 # 直接发送虚拟骨骼包。设为 false 可恢复世界中的展示实体，重启生效。
 virtual-displays: true
+
+# 每玩家每刻虚拟部件更新目标。动画和移动分别计数，超过后改为每 2 或 4 刻更新。
+# 设为 0 关闭预算控制。distance-lod 关闭时不限制频率。
+viewer-update-budget: 256

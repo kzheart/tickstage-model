@@ -14,6 +14,7 @@ class VirtualRigTest {
         int counter;
         int transforms;
         boolean reject;
+        boolean writable = true;
         final List<Object> sent = new ArrayList<>();
 
         public int allocate() { return ++counter; }
@@ -22,6 +23,8 @@ class VirtualRigTest {
             transforms++;
             return "pose" + id + ":" + ticks;
         }
+        public boolean writable(Player p) { return writable; }
+        public Object smoothing(int id, int ticks) { return "smooth" + ticks; }
         public Object move(int id, Location at) { return "move" + id; }
         public Object remove(int[] ids) { return Arrays.toString(ids); }
         public Object bundle(List<Object> packets) { return List.copyOf(packets); }
@@ -49,7 +52,7 @@ class VirtualRigTest {
         rig.endFrame();
         show(a);
         assertEquals(2, wire.sent.size());
-        rig.move(null);
+        rig.move();
         rig.change(1);
         show(a);
         show(b);
@@ -84,7 +87,7 @@ class VirtualRigTest {
 
     @Test void immediateJoinSnapshotExpiresOnMotionBeforeNextFlush() {
         show(a);
-        rig.move(null);
+        rig.move();
         show(b);
         assertNotSame(wire.sent.getFirst(), wire.sent.getLast());
         assertEquals(4, wire.transforms);
@@ -151,14 +154,66 @@ class VirtualRigTest {
         var bones = new Matrix4f[64];
         big.sendFrame(a,null,null,bones);
         big.endFrame();
+        big.change(1);
         big.sendFrame(a,null,null,bones,3000);
         big.endFrame();
         big.change(63);
-        big.move(null);
+        big.move();
         big.sendFrame(a,null,null,bones,3000);
-        assertEquals(64, ((List<?>) wire.sent.getLast()).size());
+        assertEquals(2, wire.sent.size());
         big.endFrame();
         big.sendFrame(a,null,null,bones,0);
-        assertEquals(List.of("pose66:1"), wire.sent.getLast());
+        var last = (List<?>)wire.sent.getLast();
+        assertEquals(65, last.size());
+        assertEquals("pose66:1", last.getLast());
+    }
+
+    @Test void blockedViewerReceivesOnlyLatestPoseAndMotionOnRecovery() {
+        show(a);
+        show(b);
+        rig.endFrame();
+        for (int i = 0; i < 6; i++) {
+            rig.change(i%2);
+            rig.move();
+            wire.writable = false;
+            show(a);
+            wire.writable = true;
+            show(b);
+            rig.endFrame();
+        }
+        assertEquals(8,wire.sent.size());
+        show(a);
+        assertEquals(List.of("move1","move2","pose1:1","pose2:1"),wire.sent.getLast());
+        assertEquals(9,wire.sent.size());
+    }
+
+    @Test void budgetIsBoundedAndCanBeDisabled() {
+        assertEquals(1,ViewerBudget.interval(256,256));
+        assertEquals(2,ViewerBudget.interval(512,256));
+        assertEquals(4,ViewerBudget.interval(513,256));
+        assertEquals(1,ViewerBudget.interval(1024,0));
+    }
+
+    @Test void bindBetweenTicksDoesNotLoseTheNextMotionOrPose() {
+        show(a);
+        rig.change(1);
+        rig.move();
+        show(a);
+        assertEquals(List.of("move1", "move2", "pose2:1"), wire.sent.getLast());
+    }
+
+    @Test void stationaryPendingPoseCannotBypassBackpressure() {
+        show(a);
+        rig.endFrame();
+        wire.writable = false;
+        rig.change(1);
+        for (int i = 0; i < 10; i++) {
+            show(a);
+            rig.endFrame();
+        }
+        assertEquals(1, wire.sent.size());
+        wire.writable = true;
+        show(a);
+        assertEquals(List.of("pose2:1"), wire.sent.getLast());
     }
 }
