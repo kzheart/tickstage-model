@@ -1,6 +1,6 @@
 # Tickstage Model
 
-Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版。将含内嵌或外置 PNG 的 Blockbench 方块与网格模型转换为 Java 版物品模型资源包，用 ItemDisplay 播放骨骼动画。无需安装 Tickstage Mobs、Skill 或客户端模型 Mod。
+Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版。将含内嵌或外置 PNG 的 Blockbench 方块与网格模型转换为 Java 版物品模型资源包，默认用纯发包的虚拟 ItemDisplay 播放骨骼动画。无需安装 Tickstage Mobs、Skill 或客户端模型 Mod。
 
 ## 构建
 
@@ -41,7 +41,9 @@ Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版�
 
 - 每个模型最多 64 个部件，全服默认 1024 个部件，可调整 max-displays。max-instances 默认 4096，包含挂起和等待中的实例。list 中 reserved 只计活跃展示部件，waiting 是等待额度恢复的实例数。模型按 20 Hz 采样变换通道，运行时叠加动画。动态材质、动画事件、实时环境表达式尚未完整支持。
 - Mesh 支持带静态贴图的三角面和四边面，按骨骼分组烘焙图集。折曲面拆为三角形，最多 2048 个可见网格面（拆分后）。网格上的序列帧贴图和多于四个顶点的面会拒绝编译。方块的纵向序列帧按 UV 比例识别，生成动画元数据保留顺序、间隔与插值。外置 PNG 按模型文件相对路径解析，必须位于 blueprints 内，单模型外置 PNG 合计上限 32 MiB。复杂模型应先检查 compiler.log 和实际客户端表现。
-- Paper 1.21.11 默认使用服务端自带的 Netty，按玩家隐藏宿主外观和装备，保留原版碰撞与攻击。无需安装 PacketEvents 或 ProtocolLib。未知版本、绑定失败或关闭 packet-mask 时使用共享隐身，有人未加载资源包时绑定生物回退原版。独立摆件始终按玩家显示。暂不支持分部位判定、骑乘和虚拟展示实体。
+- Paper 1.21.11 默认使用服务端自带的 Netty，按玩家隐藏宿主外观和装备，保留原版碰撞与攻击。无需安装 PacketEvents 或 ProtocolLib。未知版本、绑定失败或关闭 packet-mask 时使用共享隐身，有人未加载资源包时绑定生物回退原版。独立摆件始终按玩家显示。暂不支持分部位判定和骑乘。
+- virtual-displays 默认开启，重启生效。每个部件从原版分配器取一个 ID，仅向收到区块并加载资源包的玩家发包，绑定模型跟随宿主追踪，独立摆件范围为 64 格。世界中保留战斗宿主及按需创建的 Interaction。关闭开关或启动时无法绑定协议会使用世界中的 ItemDisplay。
+- /tmodel list 的 displays 和 reserved 统计逻辑部件及其预算。/tmodel detail 里的 backend=virtual 表示纯发包，shown 表示当前收到模型的玩家数。用服务端命令 `execute unless entity @e[type=minecraft:item_display] run say ZERO_WORLD_DISPLAYS` 可在独立测试服交叉核对。
 - distance-lod 默认开启。最近可见玩家在近、中、远距离时，分别每 1、2、4 刻更新部件矩阵。向远处越过 34 和 50 格时降频，靠近到 48 和 32 格以内时升频。挂点继续逐刻计算，退场逐刻播放。用 `/tmodel detail <实例UUID>` 查看 age、interval 和 frames。
 - 本地集成测试使用 mct.json 的独立 profile，需自行准备 Paper、客户端和已接受许可的测试服。运行目录、日志、原始蓝图和构建产物不进仓。
 
@@ -70,6 +72,6 @@ Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版�
 
 ### 扩展原生发包版本
 
-HostMask 管理每条连接的隐藏实体集合和 Netty 处理器。wire/HostProtocol 负责版本选择。新增版本时独立实现该接口，提供游戏编码器位置、玩家连接、初始标记、生成后的补包和元数据及装备的复制改写。在 resolve 中登记精确版本，避免猜测相邻版本兼容性。模型、动画和资源包逻辑无需引用 NMS。当前仅宿主遮罩使用原生包，骨骼仍为 Paper ItemDisplay。
+HostMask 管理每条连接的隐藏实体集合和 Netty 处理器。wire/HostProtocol 负责版本选择。新增版本时独立实现该接口，提供游戏编码器位置、玩家连接、初始标记、生成后的补包和元数据及装备的复制改写。在 resolve 中登记精确版本，避免猜测相邻版本兼容性。模型、动画和资源包逻辑无需引用 NMS。骨骼发包由 wire/DisplayProtocol 单独适配，两个功能可以分别启用。
 
 执行 ./verify.sh 后，在目标版本用接受和拒绝资源包的两个客户端核对同一宿主的装备、攻击、重新追踪、解绑和死亡。连接每 10 刻检查一次，发现通道或管道位置变化时重建，异常期间可能短暂显示原版。其他网络插件组合需单独验证。

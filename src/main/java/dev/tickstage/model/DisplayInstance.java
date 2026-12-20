@@ -19,6 +19,7 @@ final class DisplayInstance implements ModelApi.Instance {
     private boolean masked;
     private final List<ItemDisplay> parts = new ArrayList<>();
     private final Set<UUID> viewers = new HashSet<>();
+    private VirtualRig virtual;
     private Matrix4f[] sent;
     private final Matrix4f scratch = new Matrix4f();
     private Location root;
@@ -30,7 +31,8 @@ final class DisplayInstance implements ModelApi.Instance {
 
     String renderStatus() {
         return "model=" + model + " age=" + age + " interval=" + interval + " frames=" + renderedFrames
-            + " displays=" + size() + " suspended=" + suspended;
+            + " displays=" + size() + " suspended=" + suspended
+            + (virtual == null ? " backend=world" : " backend=virtual shown=" + virtual.audience());
     }
 
     private int renderInterval(Location at) {
@@ -145,11 +147,16 @@ final class DisplayInstance implements ModelApi.Instance {
         nextDistanceCheck = 0;
         if (host != null) root = samplePose();
         try {
+            if (plugin.displays != null) virtual = new VirtualRig(plugin.displays, sent.length);
             for (int i = 0; i < sent.length; i++) {
                 Catalog.Part part = rig.parts()[i];
                 Matrix4f matrix = sent[i] = pose.part(i, new Matrix4f());
                 ItemStack stack = new ItemStack(Material.PAPER);
                 stack.editMeta(meta -> meta.setItemModel(Objects.requireNonNull(NamespacedKey.fromString(part.item()))));
+                if (virtual != null) {
+                    virtual.part(i, stack, part.bright());
+                    continue;
+                }
                 ItemDisplay display = root.getWorld().spawn(root, ItemDisplay.class, d -> {
                     d.setPersistent(false);
                     d.setVisibleByDefault(false);
@@ -207,7 +214,7 @@ final class DisplayInstance implements ModelApi.Instance {
         spawnParts();
         return true;
     }
-    int size() { return parts.size(); }
+    int size() { return virtual == null ? parts.size() : sent.length; }
     @Override public UUID id() { return id; }
     @Override public boolean valid() { return !closed; }
 
@@ -223,6 +230,7 @@ final class DisplayInstance implements ModelApi.Instance {
             for (var d : parts) p.showEntity(plugin, d);
             if (target != null) p.showEntity(plugin, target);
         } else if (!ready && viewers.remove(viewer)) {
+            if (virtual != null) virtual.hide(p);
             for (var d : parts) p.hideEntity(plugin, d);
             if (target != null) p.hideEntity(plugin, target);
             if (host != null && plugin.mask != null) plugin.mask.set(p, host, false);
@@ -298,6 +306,7 @@ final class DisplayInstance implements ModelApi.Instance {
             Location at = samplePose();
             if (at.getWorld() != root.getWorld() || !at.isChunkLoaded()) return false;
             if (!root.equals(at)) {
+                if (virtual != null) virtual.move(at);
                 for (ItemDisplay part : parts) {
                     if (!part.teleport(at)) { close(); return false; }
                 }
@@ -338,22 +347,27 @@ final class DisplayInstance implements ModelApi.Instance {
         boolean render = duration > 0;
         if (render) renderedFrames++;
         boolean move = next.distanceSquared(root) > 1e-8 || Math.abs(next.getYaw() - root.getYaw()) > .01;
-        for (int i = 0; i < parts.size(); i++) {
-            ItemDisplay d = parts.get(i);
-            if (!d.isValid() || (move && !d.teleport(next))) {
+        if (virtual != null && move) virtual.move(next);
+        for (int i = 0; i < sent.length; i++) {
+            ItemDisplay d = virtual == null ? parts.get(i) : null;
+            if (d != null && (!d.isValid() || (move && !d.teleport(next)))) {
                 close();
                 return;
             }
             if (!render) continue;
-            if (d.getInterpolationDuration() != duration) d.setInterpolationDuration(duration);
             pose.part(i, scratch);
             if (!sent[i].equals(scratch, 1e-5f)) {
-                d.setInterpolationDelay(0);
-                d.setTransformationMatrix(scratch);
+                if (virtual != null) virtual.change(i, scratch, duration);
+                else {
+                    if (d.getInterpolationDuration() != duration) d.setInterpolationDuration(duration);
+                    d.setInterpolationDelay(0);
+                    d.setTransformationMatrix(scratch);
+                }
                 sent[i].set(scratch);
             }
         }
         if (move) root = next;
+        if (virtual != null) virtual.flush(viewers, host, root, sent);
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {
@@ -394,6 +408,7 @@ final class DisplayInstance implements ModelApi.Instance {
         removeTarget();
         for (var d : parts) d.remove();
         parts.clear();
+        virtual = null;
         viewers.clear();
     }
 }

@@ -19,3 +19,6 @@ packet-mask: true
 
 # 只降低远处骨骼矩阵的下发频率，挂点仍每刻计算。
 distance-lod: true
+
+# 直接发送虚拟骨骼包。设为 false 可恢复世界中的展示实体，重启生效。
+virtual-displays: true

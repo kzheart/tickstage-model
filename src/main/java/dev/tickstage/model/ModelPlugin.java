@@ -22,6 +22,7 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
     private boolean capacityChanged;
     private final PackViewers viewers = new PackViewers(this);
     HostMask mask;
+    dev.tickstage.model.wire.DisplayProtocol displays;
     boolean distanceLod;
     private Catalog catalog;
     private Blueprints blueprints;
@@ -49,6 +50,14 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
                 getLogger().info("Using native per-player host masking on " + Bukkit.getMinecraftVersion());
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 getLogger().warning("Using shared Paper visibility: " + e);
+            }
+        }
+        if (getConfig().getBoolean("virtual-displays", true)) {
+            try {
+                displays = dev.tickstage.model.wire.DisplayProtocol.resolve(Bukkit.getMinecraftVersion());
+                getLogger().info("Using virtual item displays on " + Bukkit.getMinecraftVersion());
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                getLogger().warning("Using world item displays: " + e);
             }
         }
         getServer().getPluginManager().registerEvents(viewers, this);
