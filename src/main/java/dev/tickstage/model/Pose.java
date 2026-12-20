@@ -11,7 +11,37 @@ final class Pose {
     private final float[] channels;
     private final Matrix4f[] world;
     private final Matrix4f root = new Matrix4f().scaling(1f / 16);
+    private float scale = 1;
+
+    void scale(float value) {
+        if (!Float.isFinite(value) || value <= 0) throw new IllegalArgumentException("Invalid model scale");
+        scale = value;
+        root.scaling(value / 16);
+    }
+
+    float scale() { return scale; }
     private final Layer[] layers = new Layer[8];
+    private final long[] delivered = new long[8];
+
+    // Sampling also runs during fades and reloads. Only the instance clock emits effects.
+    void cues(long tick, java.util.function.Consumer<Cue> emit) {
+        for (int i = 0; i < layers.length; i++) {
+            Layer layer = layers[i];
+            if (layer == null || layer.clip.events().length == 0 || delivered[i] >= tick) continue;
+            long start = layer.start + layer.clip.delay();
+            long from = Math.max(start, Math.max(tick - 1, delivered[i] + 1));
+            delivered[i] = tick;
+            for (long t = from; t <= tick; t++) {
+                long elapsed = t - start;
+                for (Cue e : layer.clip.events()) {
+                    long delta = elapsed - e.tick();
+                    if (delta == 0 || (delta > 0 && layer.mode == ModelApi.Mode.LOOP && delta % layer.clip.period() == 0))
+                        emit.accept(e);
+                }
+            }
+        }
+    }
+
     private record Layer(String name, Clip clip, long start, ModelApi.Mode mode, String rootName, BitSet mask) {}
     private record Fade(long start, int duration, float[] bias, float[] gain) {}
     private final Fade[] fades = new Fade[8];
@@ -69,12 +99,14 @@ final class Pose {
             if (found != 1) return false;
         }
         transition(layer, tick, fadeTicks);
+        delivered[layer] = tick - 1;
         layers[layer] = new Layer(name, clip, tick, mode, rootName, mask);
         return true;
     }
 
     Pose rebind(Rig next, long tick) {
         Pose result = new Pose(next);
+        result.scale(scale);
         for (int i = 0; i < layers.length; i++) {
             Layer layer = layers[i];
             // Bind by name: bone indices and baked samples can change on reload.
@@ -83,6 +115,7 @@ final class Pose {
             if (i == 0 && layer != null) result.play(0, "idle", true, tick);
         }
         if (head != null) result.trackHead(head.bone, head.yawLimit, head.pitchLimit);
+        Arrays.fill(result.delivered, tick);
         result.sample(tick);
         return result;
     }

@@ -12,6 +12,9 @@ public interface ModelApi {
     Instance spawn(String model, Location location);
     Instance attach(String model, LivingEntity host);
 
+    /** Last sampled socket on a live host, or null if unavailable. Main thread only. */
+    default Location locator(UUID host, String name) { return null; }
+
     enum Mode { ONCE, LOOP, HOLD }
 
     interface Instance extends AutoCloseable {

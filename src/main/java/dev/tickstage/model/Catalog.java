@@ -14,7 +14,13 @@ record Catalog(int version, String sha1, Map<String, Rig> models) {
     record Part(int bone, float[] local, String item, boolean bright) {}
     record Socket(int bone, float[] local) {}
     record Track(int bone, int kind, float[] values) {}
-    record Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks) {}
+    record Cue(int tick, String effect, boolean sound, String locator) {}
+    record Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks, Cue[] events) {
+        Clip { if (events == null) events = new Cue[0]; }
+        Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks) {
+            this(ticks, period, weights, delay, replace, tracks, null);
+        }
+    }
     record Rig(Bone[] bones, Part[] parts, Map<String, Socket> sockets, Map<String, Clip> clips) {}
 
     static Catalog load(Path root) throws IOException {
@@ -66,6 +72,13 @@ record Catalog(int version, String sha1, Map<String, Rig> models) {
         for (Clip c : r.clips.values()) {
             if (c.period < 1 || c.period > 6000 || c.ticks < 0 || c.ticks > 6000 || c.delay < 0 || c.delay > 6000)
                 throw new IOException("Invalid timeline");
+            if (c.events.length > 64) throw new IOException("Too many cues");
+            for (Cue e : c.events) {
+                if (e == null || e.tick < 0 || e.tick > c.ticks || e.locator == null
+                        || (!e.locator.isEmpty() && !r.sockets.containsKey(e.locator)) || e.effect == null
+                        || !e.effect.matches(e.sound ? "minecraft:[a-z0-9_./-]{1,118}" : "minecraft:(enchant|end_rod|flash)"))
+                    throw new IOException("Invalid animation cue");
+            }
             check(-1,n,c.weights,c.ticks+1);
             for (Track t : c.tracks) {
                 if (t.bone < 0 || t.kind < 0 || t.kind > 2) throw new IOException("Invalid channel");

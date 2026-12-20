@@ -264,6 +264,12 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         return catalog == null ? Set.of() : Set.copyOf(catalog.models().keySet());
     }
 
+    @Override public Location locator(UUID host, String name) {
+        if (!isEnabled() || !Bukkit.isPrimaryThread() || name == null) return null;
+        var instance = byHost.get(host);
+        return instance == null ? null : instance.attachment(name);
+    }
+
     @Override public Instance spawn(String model, Location at) { return create(model, at, null); }
 
     @Override public Instance attach(String model, LivingEntity host) {

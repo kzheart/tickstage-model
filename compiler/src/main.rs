@@ -121,10 +121,26 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
                 tracks.push(json!({"bone":tr.bone,"kind":kind,"values":values}));
             }
         }
-        if !a.events.is_empty() {
-            eprintln!("{id}: {} event keys skipped", a.name)
+        let mut events = Vec::new();
+        for e in &a.events {
+            let tick = (e.time * 20.).round() as usize;
+            let supported = match e.channel.as_str() {
+                "particle" => matches!(e.effect.as_str(), "minecraft:enchant" | "minecraft:end_rod" | "minecraft:flash"),
+                "sound" => e.effect.starts_with("minecraft:") && e.effect.len() <= 128
+                    && e.effect[10..].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-/".contains(&b))
+                    && e.effect.len() > 10,
+                _ => false,
+            };
+            if !supported || tick > frames || (!e.locator.is_empty() && !sockets.contains_key(&e.locator)) {
+                eprintln!("{id}: {} skipped {} key at tick {tick}", a.name, e.channel);
+                continue;
+            }
+            if events.len() == 64 {
+                return Err(format!("too many cues in {}", a.name));
+            }
+            events.push(json!({"tick":tick,"effect":e.effect,"sound":e.channel=="sound","locator":e.locator}));
         }
-        let clip = json!({"ticks":frames,"period":period,"weights":weights,"delay":(a.start_delay*20.).round() as usize,"replace":a.override_previous,"tracks":tracks});
+        let clip = json!({"ticks":frames,"period":period,"weights":weights,"delay":(a.start_delay*20.).round() as usize,"replace":a.override_previous,"tracks":tracks,"events":events});
         if clips.insert(&a.name, clip).is_some() {
             return Err(format!("duplicate clip {}", a.name));
         }

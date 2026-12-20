@@ -8,8 +8,24 @@ mobs:
     model:
       provider: tickstage
       id: vesper
-      animations: {idle: idle, walk: walk, cast: cast, hurt: hurt}
+      headBone: mask
+      animations: {castWindup: charge, idle: idle, walk: walk, cast: cast, hurt: hurt}
     phases:
       - id: start
         skills:
           - {id: "nightwatch:flare", target: point, range: 16, priority: 6, intervalTicks: 136}
+  watch_bolt:
+    entity: HUSK
+    health: 60
+    sight: 18
+    leash: 22
+    speed: 0.15
+    model:
+      provider: tickstage
+      id: vesper
+      headBone: mask
+      animations: {castWindup: charge, idle: idle, walk: walk, cast: cast, hurt: hurt}
+    phases:
+      - id: start
+        skills:
+          - {id: "nightwatch:bolt", target: enemy, range: 16, priority: 6, intervalTicks: 136}

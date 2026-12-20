@@ -14,6 +14,7 @@ final class DisplayInstance implements ModelApi.Instance {
     private LivingEntity host;
     private boolean suspended;
     private Pose pose;
+    private long cues, attachments;
     private Catalog.Rig rig;
     final String model;
     private boolean masked;
@@ -31,7 +32,7 @@ final class DisplayInstance implements ModelApi.Instance {
 
     String renderStatus() {
         return "model=" + model + " age=" + age + " interval=" + interval + " frames=" + renderedFrames
-            + " displays=" + size() + " suspended=" + suspended
+            + " cues=" + cues + " attachments=" + attachments + " scale=" + pose.scale() + " tracking=" + pose.tracking() + " displays=" + size() + " suspended=" + suspended
             + (virtual == null ? " backend=world" : " backend=virtual shown=" + virtual.audience() + virtual.stats());
     }
 
@@ -135,7 +136,11 @@ final class DisplayInstance implements ModelApi.Instance {
     private Location samplePose() {
         Location at = host == null ? root : host.getLocation();
         float pitch = at.getPitch(), yaw = at.getYaw();
-        if (pose.tracking() && host != null) at.setYaw(host.getBodyYaw());
+        if (host != null) {
+            var attribute = host.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+            pose.scale(attribute == null ? 1 : (float) attribute.getValue());
+            if (pose.tracking()) at.setYaw(host.getBodyYaw());
+        }
         at.setPitch(0);
         pose.sample(age, yaw - at.getYaw(), pitch);
         return at;
@@ -355,7 +360,9 @@ final class DisplayInstance implements ModelApi.Instance {
         host = null;
         removeTarget();
         click = null;
+        float finalScale = pose.scale();
         pose = new Pose(rig);
+        pose.scale(finalScale);
         pose.play(0, animation, ModelApi.Mode.HOLD, age + 1);
         pose.sample(age + 1);
         // Include the last sampled frame and keep the instance alive until the following tick.
@@ -404,12 +411,33 @@ final class DisplayInstance implements ModelApi.Instance {
             }
         }
         if (move) root = next;
+        pose.cues(age, this::emit);
         if (virtual != null) {
             var failed = virtual.flush(viewers, host, root, sent, viewerLod, plugin.viewerBudget);
             for (Player player : failed) visible(player, false);
             if (!failed.isEmpty() && plugin.mask == null && host != null) {
                 for (Player p : Bukkit.getOnlinePlayers()) visible(p, false);
                 maskHost(false);
+            }
+        }
+    }
+
+    private void emit(Catalog.Cue cue) {
+        Location at = cue.locator().isEmpty() ? root : worldPoint(cue.locator());
+        if (at == null) return;
+        cues++;
+        for (UUID id : viewers) {
+            Player player = Bukkit.getPlayer(id);
+            if (player == null || player.getWorld() != root.getWorld() || (virtual != null && !virtual.shown(id))) continue;
+            if (cue.sound()) player.playSound(at, cue.effect(), .65f, 1.2f);
+            else {
+                Particle particle = switch (cue.effect()) {
+                    case "minecraft:flash" -> Particle.FLASH;
+                    case "minecraft:end_rod" -> Particle.END_ROD;
+                    default -> Particle.ENCHANT;
+                };
+                if (particle == Particle.FLASH) player.spawnParticle(particle, at, 1, Color.fromRGB(0xffda87));
+                else player.spawnParticle(particle, at, 8, .15, .15, .15, .03);
             }
         }
     }
@@ -427,6 +455,21 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     @Override public void stop(int layer) { if (!closed && outroEnd == 0) pose.stop(layer); }
+
+    Location attachment(String name) {
+        if (closed || suspended || host == null || !host.isValid() || host.isDead()
+                || host.getWorld() != root.getWorld()) return null;
+        Location at = worldPoint(name);
+        if (at != null) attachments++;
+        return at;
+    }
+
+    private Location worldPoint(String name) {
+        Matrix4f m = pose.locator(name);
+        if (m == null) return null;
+        var offset = m.getTranslation(new org.joml.Vector3f()).rotateY((float)-Math.toRadians(root.getYaw()));
+        return root.clone().add(offset.x, offset.y, offset.z);
+    }
 
     @Override public Matrix4f locator(String name) {
         Matrix4f local = closed || suspended ? null : pose.locator(name);

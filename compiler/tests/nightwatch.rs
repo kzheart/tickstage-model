@@ -23,6 +23,10 @@ fn nightwatch_compiles_with_stable_display_cost_and_pack() {
     assert!(first.0 == second.0, "manifest changed between builds");
     assert!(first.1 == second.1, "pack changed between builds");
     let data: Value = serde_json::from_slice(&first.0).unwrap();
+    let clips = &data["models"]["vesper"]["clips"];
+    assert_eq!(clips["charge"]["events"][0]["locator"], "heart");
+    assert_eq!(clips["charge"]["events"][0]["tick"], 2);
+    assert_eq!(clips["cast"]["events"].as_array().unwrap().len(), 2);
     for (id, count) in [("vesper", 8), ("sidera", 4)] {
         assert_eq!(data["models"][id]["parts"].as_array().unwrap().len(), count);
     }

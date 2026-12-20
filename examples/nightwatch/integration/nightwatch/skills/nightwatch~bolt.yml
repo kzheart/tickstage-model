@@ -1,0 +1,13 @@
+id: nightwatch:bolt
+name: 星矢
+target: {type: mob_player, range: 16}
+cast: {duration: 34t, interruptible: true}
+cooldown: 112t
+recovery: {duration: 9t}
+release:
+  - projectile:
+      locator: heart
+      speed: 14
+      range: 20
+      radius: 0.25
+      onHit: [{damage: {amount: "3", type: magic}}]

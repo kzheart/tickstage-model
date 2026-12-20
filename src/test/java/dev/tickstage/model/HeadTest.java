@@ -42,4 +42,13 @@ class HeadTest {
         assertFalse(p.rebind(rig("other"),1).tracking());
         assertFalse(new Pose(rig("body")).trackHead("body",45,30));
     }
+
+    @Test void hostScaleAlsoChangesLocatorsAndSurvivesReload() {
+        var p = new Pose(rig("head"));
+        p.scale(2);
+        p.sample(1);
+        assertEquals(2, p.locator("eye").m32());
+        assertEquals(2, p.rebind(rig("head"), 2).locator("chest").m32());
+        assertThrows(IllegalArgumentException.class, () -> p.scale(Float.NaN));
+    }
 }
