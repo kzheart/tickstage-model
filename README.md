@@ -37,6 +37,8 @@ Paper 1.21.11、Java 21 的独立模型插件。当前版本是开发预览版�
 
 例如，先执行 `/tmodel play <实例 UUID> walk loop 0`，再执行 `/tmodel play <实例 UUID> cast loop 1 5 arm_r`。右臂在 5 tick 内过渡到施法动作，其他骨骼继续行走。用 `/tmodel stop <实例 UUID> 1 5` 淡出。骨骼名必须唯一且与模型一致。旧版预编译目录需重新编译才能按骨骼名播放。
 
+绑定生物后，可调用 `ModelApi.Instance.turnLimit(每刻角度)` 限制模型每刻的水平转角。取值大于 0 且不超过 180，默认 180，直接跟随宿主。TickstageMobs 为绑定的 TickstageModel 实例设置每刻 18°。模型和挂点共用同一朝向，跨过 ±180° 时沿短边转动。独立摆件不受影响。
+
 ## 在 Blockbench 标记战斗动作
 
 在动画的 Effects → Sound 轨道添加关键帧，在 `effect` 字段填写下表中的保留名。按每秒 20 刻取最近整数，建议时间轴吸附设为 20。标记编译到 `models.json` 的 `combat` 字段，不会作为声音播放。正常的 `minecraft:*` 音效仍可与标记放在同一刻。

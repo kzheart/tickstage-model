@@ -21,6 +21,11 @@ final class RenderCadence {
         return step == 1 ? 1 : Math.clamp(elapsed, 1, step);
     }
 
+    static float turn(float from, float to, float limit) {
+        float delta = (float) Math.IEEEremainder((double) to - from, 360);
+        return from + Math.clamp(delta, -limit, limit);
+    }
+
     static int interval(double nearestSquared, int previous) {
         if (nearestSquared < 32 * 32) return 1;
         if (nearestSquared >= 50 * 50) return 4;

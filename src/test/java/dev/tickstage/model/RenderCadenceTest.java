@@ -4,6 +4,21 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RenderCadenceTest {
+    @Test void turnsAcrossTheYawBoundaryTakeTheShortWay() {
+        assertEquals(181, RenderCadence.turn(179, -179, 18));
+        assertEquals(-181, RenderCadence.turn(-179, 179, 18));
+        assertEquals(355, RenderCadence.turn(355, -5, 18));
+    }
+
+    @Test void suddenPathfinderClampIsSpreadOverSuccessiveTicksWithoutOvershooting() {
+        float yaw = 76;
+        for (int i = 1; i <= 9; i++) {
+            yaw = RenderCadence.turn(yaw, -132, 18);
+            assertEquals(Math.min(228, 76 + i * 18), yaw);
+        }
+        assertEquals(yaw, RenderCadence.turn(yaw, -132, 18));
+    }
+
     @Test void boundariesHaveHysteresisAndLargeMovesSwitchImmediately() {
         int step = 1;
         int[] distances = {33,34,33,32,31,80,49,48,47,2};

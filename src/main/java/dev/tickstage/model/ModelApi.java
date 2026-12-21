@@ -45,6 +45,8 @@ public interface ModelApi {
         boolean valid();
         /** Detach and play an outro once. Returns false without changing an unavailable instance. */
         default boolean finish(String animation, int maxTicks) { return false; }
+        /** Limit root yaw changes per tick for an attached rig. 180 (default) follows the host directly. */
+        default boolean turnLimit(float degreesPerTick) { return false; }
         /** Add host head motion to a named bone. Null disables tracking. Limits are in degrees. */
         default boolean trackHead(String bone, float yawLimit, float pitchLimit) { return false; }
         boolean play(int layer, String animation, Mode mode);

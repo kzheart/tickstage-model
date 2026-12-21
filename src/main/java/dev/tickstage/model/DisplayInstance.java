@@ -26,6 +26,7 @@ final class DisplayInstance implements ModelApi.Instance {
     private Matrix4f[] sent;
     private final Matrix4f scratch = new Matrix4f();
     private Location root;
+    private float turnLimit = 180;
     private long age;
     private int interval = 1;
     private final RenderCadence cadence = new RenderCadence();
@@ -168,6 +169,12 @@ final class DisplayInstance implements ModelApi.Instance {
         spawnParts();
     }
 
+    @Override public boolean turnLimit(float degreesPerTick) {
+        if (closed || hostId == null || !(degreesPerTick > 0 && degreesPerTick <= 180)) return false;
+        turnLimit = degreesPerTick;
+        return true;
+    }
+
     // Capture body and eye angles from the same host sample before placing any part.
     private Location samplePose() {
         Location at = host == null ? root : host.getLocation();
@@ -176,6 +183,8 @@ final class DisplayInstance implements ModelApi.Instance {
             var attribute = host.getAttribute(org.bukkit.attribute.Attribute.SCALE);
             pose.scale(attribute == null ? 1 : (float) attribute.getValue());
             if (pose.tracking()) at.setYaw(host.getBodyYaw());
+            // Pathfinding may clamp the head to the body in one tick. Keep displays and sockets on one root.
+            if (turnLimit < 180) at.setYaw(RenderCadence.turn(root.getYaw(), at.getYaw(), turnLimit));
         }
         at.setPitch(0);
         pose.sample(age, yaw - at.getYaw(), pitch);
