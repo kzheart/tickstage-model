@@ -15,8 +15,24 @@ record Catalog(int version, String sha1, Map<String, Rig> models) {
     record Socket(int bone, float[] local) {}
     record Track(int bone, int kind, float[] values) {}
     record Cue(int tick, String effect, boolean sound, String locator) {}
-    record Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks, Cue[] events) {
-        Clip { if (events == null) events = new Cue[0]; }
+    record Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks, Cue[] events,
+                Map<String,Integer> combat) {
+        Clip {
+            if (events == null) events = new Cue[0];
+            combat = combat == null ? Map.of() : Map.copyOf(combat);
+        }
+        Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks, Cue[] events) {
+            this(ticks, period, weights, delay, replace, tracks, events, null);
+        }
+        void validateCombat() throws IOException {
+            if (combat.isEmpty()) return;
+            int release = combat.getOrDefault("release", -1);
+            int hit = combat.getOrDefault("hit", release);
+            int end = combat.getOrDefault("end", -1);
+            if (!java.util.Set.of("release", "hit", "end").containsAll(combat.keySet())
+                    || release < 1 || release > hit || hit >= end || end > ticks)
+                throw new IOException("Invalid combat keyframes");
+        }
         Clip(int ticks, int period, float[] weights, int delay, boolean replace, Track[] tracks) {
             this(ticks, period, weights, delay, replace, tracks, null);
         }
@@ -72,6 +88,7 @@ record Catalog(int version, String sha1, Map<String, Rig> models) {
         for (Clip c : r.clips.values()) {
             if (c.period < 1 || c.period > 6000 || c.ticks < 0 || c.ticks > 6000 || c.delay < 0 || c.delay > 6000)
                 throw new IOException("Invalid timeline");
+            c.validateCombat();
             if (c.events.length > 64) throw new IOException("Too many cues");
             for (Cue e : c.events) {
                 if (e == null || e.tick < 0 || e.tick > c.ticks || e.locator == null

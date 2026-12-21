@@ -72,3 +72,42 @@ fn many_box_rotations_share_one_display_without_raising_the_limit() {
     let data: Value = serde_json::from_slice(&fs::read(out.join("models.json")).unwrap()).unwrap();
     assert_eq!(data["models"]["test"]["parts"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn combat_markers_are_sampled_once_and_not_played_as_sounds() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut doc: Value =
+        serde_json::from_str(include_str!("../../examples/nightwatch/vesper.bbmodel")).unwrap();
+    let cast = doc["animations"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["name"] == "cast")
+        .unwrap();
+    let keys = cast["animators"]["effects"]["keyframes"].as_array_mut().unwrap();
+    let mut marker = keys[0].clone();
+    for (i, name) in ["release", "hit", "end"].iter().enumerate() {
+        marker["uuid"] = json!(format!("00000000-0000-4000-8000-{i:012}"));
+        marker["time"] = json!(0.25 * ((i + 1) as f64));
+        marker["data_points"] = json!([{"effect":format!("tickstage:{name}"), "locator":""}]);
+        keys.push(marker.clone());
+    }
+    let compile = |source: &Value, name: &str| {
+        fs::write(tmp.path().join("demo.bbmodel"), source.to_string()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_tickstage-modelc"))
+            .arg(tmp.path())
+            .arg(tmp.path().join(name))
+            .output()
+            .unwrap()
+    };
+    let result = compile(&doc, "good");
+    assert!(result.status.success(), "{:?}", result);
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(tmp.path().join("good/models.json")).unwrap()).unwrap();
+    let clip = &manifest["models"]["demo"]["clips"]["cast"];
+    assert_eq!(clip["combat"], json!({"release":5,"hit":10,"end":15}));
+    assert_eq!(clip["events"].as_array().unwrap().len(), 2);
+    let duplicated = doc.to_string().replace("tickstage:hit", "tickstage:release");
+    assert!(!compile(&serde_json::from_str(&duplicated).unwrap(), "bad").status.success());
+}

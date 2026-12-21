@@ -264,6 +264,12 @@ public final class ModelPlugin extends JavaPlugin implements ModelApi, Listener 
         return catalog == null ? Set.of() : Set.copyOf(catalog.models().keySet());
     }
 
+    @Override public CombatAnimation combat(UUID host, String clip) {
+        if (!isEnabled() || !Bukkit.isPrimaryThread() || clip == null) return null;
+        var instance = byHost.get(host);
+        return instance == null ? null : instance.combat(clip);
+    }
+
     @Override public Location locator(UUID host, String name) {
         if (!isEnabled() || !Bukkit.isPrimaryThread() || name == null) return null;
         var instance = byHost.get(host);

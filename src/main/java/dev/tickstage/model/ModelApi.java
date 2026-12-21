@@ -15,6 +15,19 @@ public interface ModelApi {
     /** Last sampled socket on a live host, or null if unavailable. Main thread only. */
     default Location locator(UUID host, String name) { return null; }
 
+    /** Main-thread, single-use lease on the bound host. Reload/removal invalidates it. */
+    default CombatAnimation combat(UUID host, String clip) { return null; }
+
+    interface CombatAnimation extends AutoCloseable {
+        int releaseTick();
+        /** -1 for a projectile whose collision determines impact. */
+        int hitTick();
+        int endTick();
+        boolean start();
+        boolean active();
+        @Override void close();
+    }
+
     enum Mode { ONCE, LOOP, HOLD }
 
     interface Instance extends AutoCloseable {

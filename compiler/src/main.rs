@@ -122,8 +122,20 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
             }
         }
         let mut events = Vec::new();
+        let mut combat = BTreeMap::new();
         for e in &a.events {
             let tick = (e.time * 20.).round() as usize;
+            // Reserved Blockbench effects are gameplay markers, never client sounds.
+            if e.channel == "sound" && e.effect.starts_with("tickstage:") {
+                let key = &e.effect["tickstage:".len()..];
+                if !matches!(key, "release" | "hit" | "end")
+                    || tick > frames
+                    || combat.insert(key, tick).is_some()
+                {
+                    return Err(format!("{id}: invalid or duplicate {} in {}", e.effect, a.name));
+                }
+                continue;
+            }
             let supported = match e.channel.as_str() {
                 "particle" => matches!(e.effect.as_str(), "minecraft:enchant" | "minecraft:end_rod" | "minecraft:flash"),
                 "sound" => e.effect.starts_with("minecraft:") && e.effect.len() <= 128
@@ -140,7 +152,17 @@ fn skeleton(src: &str, id: &str, assets: &mut BTreeMap<String, Vec<u8>>) -> Resu
             }
             events.push(json!({"tick":tick,"effect":e.effect,"sound":e.channel=="sound","locator":e.locator}));
         }
-        let clip = json!({"ticks":frames,"period":period,"weights":weights,"delay":(a.start_delay*20.).round() as usize,"replace":a.override_previous,"tracks":tracks,"events":events});
+        let mut clip = json!({"ticks":frames,"period":period,"weights":weights,"delay":(a.start_delay*20.).round() as usize,"replace":a.override_previous,"tracks":tracks,"events":events});
+        if !combat.is_empty() {
+            let (Some(&release), Some(&end)) = (combat.get("release"), combat.get("end")) else {
+                return Err(format!("{id}: {} needs release and end markers", a.name));
+            };
+            let hit = combat.get("hit").copied().unwrap_or(release);
+            if release == 0 || release > hit || hit >= end {
+                return Err(format!("{id}: {} requires 0 < release <= hit < end", a.name));
+            }
+            clip["combat"] = json!(combat);
+        }
         if clips.insert(&a.name, clip).is_some() {
             return Err(format!("duplicate clip {}", a.name));
         }

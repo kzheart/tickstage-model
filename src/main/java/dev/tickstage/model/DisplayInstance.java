@@ -15,6 +15,8 @@ final class DisplayInstance implements ModelApi.Instance {
     private boolean suspended;
     private Pose pose;
     private long cues, attachments;
+    private static final int COMBAT_LAYER = 2;
+    private ModelApi.CombatAnimation combat;
     private Catalog.Rig rig;
     final String model;
     private boolean masked;
@@ -234,6 +236,7 @@ final class DisplayInstance implements ModelApi.Instance {
         if (closed || suspended) return;
         if (outroEnd > 0 || host != null && (host.isDead() || !host.isPersistent())) { close(); return; }
         plugin.release(cost());
+        if (combat != null) combat.close();
         suspended = true;
         discardParts();
         host = null;
@@ -361,6 +364,7 @@ final class DisplayInstance implements ModelApi.Instance {
         }
         if (click != null && !next.clips().containsKey(click.clip())) configure(null);
         rig = next;
+        combat = null;
         pose = pose.rebind(next, age);
         if (rebuild && !suspended) spawnParts();
         else if (host != null && pose.tracking()) samplePose();
@@ -484,22 +488,60 @@ final class DisplayInstance implements ModelApi.Instance {
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode) {
+        if (layer == COMBAT_LAYER && combat != null) return false;
         return !closed && outroEnd == 0 && cadence.started(pose.play(layer, animation, mode, age + 1));
     }
 
     @Override public boolean play(int layer, String animation, ModelApi.Mode mode, int fadeTicks, String rootBone) {
+        if (layer == COMBAT_LAYER && combat != null) return false;
         return !closed && outroEnd == 0 && cadence.started(pose.play(layer, animation, mode, fadeTicks > 0 ? age : age + 1, fadeTicks, rootBone));
     }
 
     @Override public void stop(int layer, int fadeTicks) {
-        if (!closed && outroEnd == 0) pose.stop(layer, age, fadeTicks);
+        if (layer == COMBAT_LAYER && combat != null) combat.close();
+        else if (!closed && outroEnd == 0) pose.stop(layer, age, fadeTicks);
     }
 
-    @Override public void stop(int layer) { if (!closed && outroEnd == 0) pose.stop(layer); }
+    @Override public void stop(int layer) { stop(layer, 0); }
+
+    ModelApi.CombatAnimation combat(String name) {
+        Catalog.Clip clip = rig.clips().get(name);
+        if (clip == null || clip.combat().isEmpty() || !liveHost()) return null;
+        Pose bound = pose;
+        return new ModelApi.CombatAnimation() {
+            private boolean used;
+            public int releaseTick() { return clip.delay() + clip.combat().get("release"); }
+            public int hitTick() {
+                Integer hit = clip.combat().get("hit");
+                return hit == null ? -1 : clip.delay() + hit;
+            }
+            public int endTick() { return clip.delay() + clip.combat().get("end"); }
+            public boolean start() {
+                if (used || bound != pose || !liveHost() || combat != null) return false;
+                used = true;
+                // Model ticks before Skill. The admission tick is sample zero.
+                if (!cadence.started(pose.play(COMBAT_LAYER, name, ModelApi.Mode.ONCE, age))) return false;
+                combat = this;
+                samplePose();
+                return true;
+            }
+            public boolean active() { return combat == this && bound == pose && liveHost(); }
+            public void close() {
+                used = true;
+                if (combat != this) return;
+                combat = null;
+                if (bound == pose) bound.stop(COMBAT_LAYER);
+            }
+        };
+    }
+
+    private boolean liveHost() {
+        return !closed && !suspended && host != null && host.isValid() && !host.isDead()
+                && host.getWorld() == root.getWorld() && !finishing();
+    }
 
     Location attachment(String name) {
-        if (closed || suspended || host == null || !host.isValid() || host.isDead()
-                || host.getWorld() != root.getWorld()) return null;
+        if (!liveHost()) return null;
         Location at = worldPoint(name);
         if (at != null) attachments++;
         return at;
